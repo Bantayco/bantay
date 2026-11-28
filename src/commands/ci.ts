@@ -1,7 +1,7 @@
 /**
  * CI workflow generator
  *
- * Generates CI configuration for GitHub Actions, GitLab CI, or generic shell commands.
+ * Generates CI configuration for GitHub Actions, or generic shell commands for any other CI.
  */
 
 import { readFile, writeFile, access, mkdir } from "fs/promises";
@@ -10,7 +10,7 @@ import * as yaml from "js-yaml";
 import { resolveAidePath } from "@bantay/aide/node";
 
 export interface CiOptions {
-  provider: "github-actions" | "gitlab" | "generic";
+  provider: "github-actions" | "generic";
   force?: boolean;
 }
 
@@ -135,49 +135,6 @@ ${leanSteps}
 }
 
 /**
- * Generate GitLab CI configuration
- */
-function generateGitLabConfig(lean: boolean): string {
-  // GitLab caches only paths inside the project. The toolchain is moved
-  // out to ~/.elan for the check, so bantay never sees it as project files,
-  // and back afterwards for the cache.
-  const leanSetup = lean
-    ? `  # prover: lean invariants need Lean 4. The toolchain is cached.
-  cache:
-    key: lean-${LEAN_TOOLCHAIN_DIR}
-    paths:
-      - .elan-cache/
-  before_script:
-    - if [ -d .elan-cache ]; then mv .elan-cache "$HOME/.elan"; fi
-    - apt-get update -qq && apt-get install -y -qq curl ca-certificates > /dev/null
-    - |
-${indent(leanInstallScript("$HOME/.elan"), 6)}
-  after_script:
-    - if [ -d "$HOME/.elan" ]; then mv "$HOME/.elan" .elan-cache; fi
-`
-    : "";
-  return `# Bantay invariant check stage
-# Add this to your .gitlab-ci.yml
-
-bantay:
-  stage: test
-  image: oven/bun:latest
-${leanSetup}  script:
-    - bun install
-    - bunx @bantay/cli check --json > bantay-results.json
-  artifacts:
-    paths:
-      - bantay-results.json
-    reports:
-      dotenv: bantay-results.json
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_BRANCH == "main"'
-    - if: '$CI_COMMIT_BRANCH == "master"'
-`;
-}
-
-/**
  * Generate generic CI instructions
  */
 function generateGenericInstructions(lean: boolean): string {
@@ -275,32 +232,6 @@ export async function runCi(
 
     return {
       provider: "github-actions",
-      outputPath,
-      content,
-    };
-  }
-
-  if (provider === "gitlab") {
-    const outputPath = join(projectPath, ".gitlab-ci.bantay.yml");
-
-    // Check if file already exists
-    if (await fileExists(outputPath)) {
-      if (!force) {
-        return {
-          provider: "gitlab",
-          outputPath,
-          content: "",
-          alreadyExists: true,
-        };
-      }
-    }
-
-    // Generate and write config
-    const content = generateGitLabConfig(lean);
-    await writeFile(outputPath, content, "utf-8");
-
-    return {
-      provider: "gitlab",
       outputPath,
       content,
     };

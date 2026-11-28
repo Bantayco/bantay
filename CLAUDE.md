@@ -30,7 +30,7 @@ Four commands: `bantay init`, `bantay check`, `bantay ci`, `bantay export`.
 
 1. **Init** — stack detection plugins, invariants.md generation, config generation
 2. **Check** — invariant parser, checker registry, checker modules, diff-aware mode
-3. **CI** — GitHub Actions generator, GitLab generator, JSON audit output
+3. **CI** — GitHub Actions generator, generic CI instructions, JSON audit output
 4. **Export** — section marker logic, CLAUDE.md/cursorrules/AGENTS.md formatters
 
 ## Testing

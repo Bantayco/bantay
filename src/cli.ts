@@ -366,16 +366,16 @@ async function handleCi(args: string[]) {
 
   // Parse provider from args
   const hasGitHub = args.includes("--github-actions") || args.includes("--github");
-  const hasGitLab = args.includes("--gitlab");
   const force = args.includes("--force");
 
-  let provider: "github-actions" | "gitlab" | "generic";
+  let provider: "github-actions" | "generic";
 
   if (hasGitHub) {
     provider = "github-actions";
-  } else if (hasGitLab) {
-    provider = "gitlab";
   } else {
+    if (args.includes("--gitlab")) {
+      console.error("GitLab CI is not supported. Printing generic instructions to copy into .gitlab-ci.yml.");
+    }
     provider = "generic";
   }
 

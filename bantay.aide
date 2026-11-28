@@ -307,15 +307,6 @@ entities:
         - Workflow installs community checker packages if referenced in invariants.md
         - Status check reports pass/fail summary
         - Workflow file is valid YAML that GitHub Actions accepts
-  sc_ci_gitlab:
-    parent: cuj_ci
-    props:
-      name: Generate GitLab CI config
-      given: Developer runs bantay ci --gitlab
-      when: Bantay generates the config
-      then:
-        - .gitlab-ci.yml updated with bantay stage
-        - If file already exists, Bantay stage is appended, existing stages untouched
   sc_ci_generic:
     parent: cuj_ci
     props:
