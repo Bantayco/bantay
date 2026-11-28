@@ -35,3 +35,6 @@ Thumbs.db
 # test artifacts
 test-*.js
 .claude/settings.local.json
+
+# generated Lean proofs (bantay check)
+**/.bantay/lean/

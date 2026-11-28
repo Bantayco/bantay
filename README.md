@@ -97,6 +97,15 @@ bantay tasks                  Generate task list from aide CUJs
 bantay diff                   Show classified aide changes
 ```
 
+### Statecharts
+```
+bantay statechart validate    Check charts and that scenario events play out
+bantay statechart scenarios   Print scenarios that cover every transition
+bantay statechart xstate      Export a chart as XState-style JSON
+bantay statechart lean        Write and build Lean 4 proofs in .bantay/lean
+```
+See [docs/statecharts.md](docs/statecharts.md) and [examples/chat-send](examples/chat-send).
+
 ### Reverse Engineering
 ```
 bantay reverse --prompt       Extract aide structure from codebase

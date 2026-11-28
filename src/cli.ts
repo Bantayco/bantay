@@ -20,6 +20,7 @@ import { runCi, type CiOptions } from "./commands/ci";
 import { runTasks, formatTasks } from "./commands/tasks";
 import { handleDiff } from "./commands/diff";
 import { runVisualize } from "./commands/visualize";
+import { runStatechart } from "./commands/statechart";
 import { runDeriveGraph, formatDeriveGraphResult } from "./commands/derive-graph";
 import { runJourneys, formatJourneysResult } from "./commands/journeys";
 import { runReverse, formatReverseResult } from "./commands/reverse";
@@ -65,6 +66,8 @@ async function main() {
     await handleDiff(args.slice(1));
   } else if (command === "visualize") {
     await handleVisualize(args.slice(1));
+  } else if (command === "statechart") {
+    await handleStatechart(args.slice(1));
   } else if (command === "derive-graph") {
     await handleDeriveGraph(args.slice(1));
   } else if (command === "journeys") {
@@ -110,6 +113,7 @@ Commands:
   status    Show scenario implementation status
   tasks     Generate task list from aide CUJs
   visualize Generate interactive HTML screen map from aide
+  statechart  Validate charts, derive scenarios, export XState or Lean
   derive-graph  Derive screen states and transitions from aide actions
   journeys      Cluster graph and propose CUJ boundaries
   reverse       Extract aide from existing codebase
@@ -137,6 +141,9 @@ Examples:
   bantay tasks --all         Generate tasks for all CUJs
   bantay visualize           Generate visualizer from aide
   bantay visualize --output docs/map.html   Custom output path
+  bantay statechart validate Check charts and scenario events
+  bantay statechart scenarios --chart chart_x   Print covering scenarios
+  bantay statechart lean     Write and build Lean proofs in .bantay/lean
   bantay derive-graph        Derive graph from aide actions
   bantay derive-graph --json Output as JSON
   bantay journeys            Cluster graph and propose journeys
@@ -848,3 +855,20 @@ main().catch((error) => {
   console.error("Fatal error:", error);
   process.exit(1);
 });
+
+async function handleStatechart(args: string[]) {
+  const sub = args[0] && !args[0].startsWith("-") ? args[0] : "validate";
+  const chartIdx = args.indexOf("--chart");
+  const aideIdx = args.indexOf("--aide");
+  try {
+    const res = await runStatechart(process.cwd(), sub, {
+      chart: chartIdx !== -1 ? args[chartIdx + 1] : undefined,
+      aide: aideIdx !== -1 ? args[aideIdx + 1] : undefined,
+    });
+    console.log(res.output);
+    process.exit(res.exitCode);
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : error}`);
+    process.exit(1);
+  }
+}

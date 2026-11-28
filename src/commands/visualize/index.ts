@@ -36,10 +36,13 @@ import {
   buildVariantHtmlMap,
   buildStateHtmlMap,
   computeCujGraphs,
+  computeMapLayouts,
+  type MapLayouts,
   generateMapScreenHtml,
 } from "./render";
 import { generateCss, generateTokenCssVars, generateDarkModeCssVars } from "./css";
 import { generateScripts } from "./scripts";
+import { layoutToJson, shutdownLayout } from "./layout";
 
 /**
  * Run the visualize command
@@ -72,7 +75,7 @@ export async function runVisualize(
   const { cujs, screens, transitions, relationships, screenStates } = extractVisualizerData(aide, wireframes);
 
   // Generate HTML
-  const html = generateVisualizerHtml(
+  const html = await generateVisualizerHtml(
     cujs,
     screens,
     transitions,
@@ -100,7 +103,7 @@ export async function runVisualize(
 /**
  * Generate the complete visualizer HTML document
  */
-function generateVisualizerHtml(
+export async function generateVisualizerHtml(
   cujs: ReturnType<typeof extractVisualizerData>["cujs"],
   screens: ReturnType<typeof extractVisualizerData>["screens"],
   transitions: ReturnType<typeof extractVisualizerData>["transitions"],
@@ -110,7 +113,7 @@ function generateVisualizerHtml(
   tokenTypeVars: TokenVar[] = [],
   darkModeTokenVars: TokenVar[] = [],
   screenStates: ReturnType<typeof extractVisualizerData>["screenStates"] = []
-): string {
+): Promise<string> {
   // Generate data for embedding in HTML
   const cujsData = JSON.stringify(
     Object.fromEntries(
@@ -127,6 +130,9 @@ function generateVisualizerHtml(
             then: s.then,
             screen: s.screen || "default",
             path: s.path,
+            ...(s.events !== undefined ? { events: s.events } : {}),
+            ...(s.steps ? { steps: s.steps } : {}),
+            ...(s.chartError ? { chartError: s.chartError } : {}),
             invs: s.invariants,
             ...s.componentStates,
           })),
@@ -139,7 +145,19 @@ function generateVisualizerHtml(
   const hasGraphEntities = screenStates.length > 0 || transitions.length > 0;
 
   // Compute CUJ graphs
-  const cujGraphs = hasGraphEntities ? computeCujGraphs(cujs, transitions) : [];
+  const cujGraphs = hasGraphEntities ? computeCujGraphs(cujs, transitions, screenStates) : [];
+
+  // Lay out every map now, so the HTML carries coordinates and no layout engine.
+  let layouts: MapLayouts;
+  try {
+    layouts = await computeMapLayouts(hasGraphEntities, cujGraphs, screenStates, transitions);
+  } finally {
+    shutdownLayout();
+  }
+  const elkLayoutsData = JSON.stringify({
+    cuj: Object.fromEntries(Array.from(layouts.cuj, ([id, l]) => [id, layoutToJson(l)])),
+    all: layouts.all ? layoutToJson(layouts.all) : null,
+  });
 
   // Generate serialized data
   const screenStatesData = JSON.stringify(screenStates);
@@ -173,7 +191,8 @@ function generateVisualizerHtml(
     transitions,
     screens,
     stateHtmlMapObj,
-    stateNavMapObj
+    stateNavMapObj,
+    layouts
   );
 
   // Generate CSS
@@ -193,6 +212,7 @@ function generateVisualizerHtml(
     stateNavMapData,
     hasGraphEntities,
     cujGraphsData,
+    elkLayoutsData,
   });
 
   // Assemble HTML document

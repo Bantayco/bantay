@@ -13,6 +13,8 @@ export interface ScriptData {
   stateNavMapData: string;
   hasGraphEntities: boolean;
   cujGraphsData: string;
+  /** ELK layouts computed at generation time: {cuj: {id: layout}, all: layout|null}. */
+  elkLayoutsData?: string;
 }
 
 /**
@@ -29,6 +31,7 @@ const stateHtmlMap = ${data.stateHtmlMapData};
 const stateNavMap = ${data.stateNavMapData};
 const hasGraphEntities = ${data.hasGraphEntities};
 const cujGraphs = ${data.cujGraphsData};
+const elkLayouts = ${data.elkLayoutsData || '{"cuj":{},"all":null}'};
 const hasSeparateCujMaps = hasGraphEntities && cujGraphs.length > 0;
 
 let currentMode='map';
@@ -73,7 +76,7 @@ function setMode(m){
       const c=cujs[curCuj];
       const sc=c&&c.scenarios&&c.scenarios[currentScenarioIdx];
       if(sc&&sc.path){
-        walkSteps=computeWalkSteps(sc.path);
+        walkSteps=computeWalkSteps(sc.path,sc.steps);
         curStep=0;
       }
     }
@@ -102,7 +105,8 @@ function setMode(m){
   updateSidebarHighlight();
 }
 
-function computeWalkSteps(path){
+function computeWalkSteps(path,chartSteps){
+  if(chartSteps&&chartSteps.length)return computeChartWalkSteps(chartSteps);
   const pathIds=path.split(',').map(s=>s.trim());
   const steps=[];
   for(const trId of pathIds){
@@ -120,6 +124,65 @@ function computeWalkSteps(path){
     }
   }
   return steps;
+}
+
+// A chart scenario walks the leaf states its events land in.
+function computeChartWalkSteps(chartSteps){
+  const steps=[];
+  for(const cs of chartSteps){
+    const tr=transitions.find(t=>t.id===cs.tr)||{action:cs.event};
+    if(steps.length===0){
+      steps.push({state:cs.from,fromState:null,transition:null,transitionAction:null,transitionTrigger:null,nextTransition:null,nextTransitionAction:null,nextTransitionTrigger:null,nextState:null});
+    }
+    const activeStep=steps[steps.length-1];
+    activeStep.nextTransition=cs.tr;
+    activeStep.nextTransitionAction=tr.action||cs.event;
+    activeStep.nextTransitionTrigger=tr.trigger||null;
+    activeStep.nextState=cs.to;
+    steps.push({state:cs.to,fromState:cs.from,transition:cs.tr,transitionAction:tr.action||cs.event,transitionTrigger:tr.trigger||null,nextTransition:null,nextTransitionAction:null,nextTransitionTrigger:null,nextState:null});
+  }
+  return steps;
+}
+
+// States a scenario passes through, in order, including the states
+// that enclose them.
+function scenarioStates(scenario){
+  const out=[];
+  if(scenario.steps&&scenario.steps.length){
+    out.push(scenario.steps[0].from);
+    for(const st of scenario.steps)out.push(st.to);
+  }else{
+    for(const trId of scenario.path.split(',').map(s=>s.trim())){
+      const tr=transitions.find(t=>t.id===trId);
+      if(!tr)continue;
+      if(out.length===0||out[out.length-1]!==tr.from)out.push(tr.from);
+      out.push(tr.to);
+    }
+  }
+  return out;
+}
+
+function withAncestors(ids){
+  const set=new Set(ids);
+  for(const id of ids){
+    let st=screenStates.find(s=>s.id===id);
+    while(st&&st.parent){set.add(st.parent);st=screenStates.find(s=>s.id===st.parent);}
+  }
+  return set;
+}
+
+// The ELK route for an edge, while both ends sit where ELK put them.
+// After a drag the client falls back to its own routing.
+function elkRoute(mapKey,trId,fEl,tEl){
+  const layout=mapKey?elkLayouts.cuj[mapKey]:elkLayouts.all;
+  if(!layout)return null;
+  const e=layout.edges[trId];
+  if(!e)return null;
+  for(const el of [fEl,tEl]){
+    const n=layout.nodes[el.id.replace('graph-node-','')];
+    if(!n||(parseInt(el.style.left)||0)!==n.x||(parseInt(el.style.top)||0)!==n.y)return null;
+  }
+  return e;
 }
 
 function computeWalkStates(path){
@@ -274,7 +337,7 @@ function drawCujArrows(cujId,pathIds){
       outPorts.set(t.from,(outPort+1));
       inPorts.set(t.to,(inPort+1));
 
-      s+=drawEdgeWithPorts(fromEl,toEl,outPort,inPort,isInPath?t.action:null,color,isInPath,opacity,obstacles);
+      s+=drawEdgeWithPorts(fromEl,toEl,outPort,inPort,isInPath?t.action:null,color,isInPath,opacity,obstacles,elkRoute(cujId,t.id,fromEl,toEl));
     }
   }
   svgEl.innerHTML=s;
@@ -324,7 +387,7 @@ function selectScenario(cujId,stepIdx,scenarioId,screenId){
       const cuj=cujs[cujId];
       const scenario=cuj&&cuj.scenarios[stepIdx];
       if(scenario&&scenario.path){
-        walkSteps=computeWalkSteps(scenario.path);
+        walkSteps=computeWalkSteps(scenario.path,scenario.steps);
         curStep=0;
       }
     }
@@ -730,8 +793,8 @@ function drawEdge(fEl,fS,tEl,tS,label,color,isHighlighted,opacity=1,obstacles=[]
         }
       }
     }
-    const lx=(bestSeg.x1+bestSeg.x2)/2;
-    const ly=bestSeg.y-10;
+    const lx=route&&route.label?route.label.x:(bestSeg.x1+bestSeg.x2)/2;
+    const ly=route&&route.label?route.label.y:bestSeg.y-10;
     const tw=label.length*5.2+12;
     s+=\`<rect x="\${lx-tw/2}" y="\${ly-9}" width="\${tw}" height="16" rx="3" fill="var(--bg)" fill-opacity="0.92" stroke="var(--bd)" stroke-width="0.5"\${opacityAttr}/>\`;
     s+=\`<text x="\${lx}" y="\${ly+2}" text-anchor="middle" font-size="8" font-family="monospace" fill="\${color}"\${opacityAttr}>\${label}</text>\`;
@@ -749,7 +812,7 @@ function pathToPoints(pathD){
   return points;
 }
 
-function drawEdgeWithPorts(fEl,tEl,outPort,inPort,label,color,isHighlighted,opacity,obstacles){
+function drawEdgeWithPorts(fEl,tEl,outPort,inPort,label,color,isHighlighted,opacity,obstacles,route){
   const nodeW=220,nodeH=476,portSpacing=40;
   const fRect={x:parseInt(fEl.style.left)||0,y:parseInt(fEl.style.top)||0};
   const tRect={x:parseInt(tEl.style.left)||0,y:parseInt(tEl.style.top)||0};
@@ -768,7 +831,7 @@ function drawEdgeWithPorts(fEl,tEl,outPort,inPort,label,color,isHighlighted,opac
   const edgeClasses=isHighlighted?'edge-line arrow-highlighted':'edge-line';
   const opacityAttr=opacity<1?\` opacity="\${opacity}"\`:'';
 
-  const path=computePortPath(a,b,fRect,tRect,nodeW,nodeH,obstacles);
+  const path=route?route.d:computePortPath(a,b,fRect,tRect,nodeW,nodeH,obstacles);
 
   let s=\`<defs><marker id="\${mid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="\${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>\`;
   s+=\`<path class="edge-hover-target" d="\${path}" fill="none" stroke="transparent" stroke-width="12" data-from="\${fromId}" data-to="\${toId}" style="cursor:pointer;pointer-events:auto;"/>\`;
@@ -784,8 +847,8 @@ function drawEdgeWithPorts(fEl,tEl,outPort,inPort,label,color,isHighlighted,opac
         if(len>bestSeg.len)bestSeg={x1:Math.min(p1.x,p2.x),x2:Math.max(p1.x,p2.x),y:p1.y,len};
       }
     }
-    const lx=(bestSeg.x1+bestSeg.x2)/2;
-    const ly=bestSeg.y-10;
+    const lx=route&&route.label?route.label.x:(bestSeg.x1+bestSeg.x2)/2;
+    const ly=route&&route.label?route.label.y:bestSeg.y-10;
     const tw=label.length*5.2+12;
     s+=\`<rect x="\${lx-tw/2}" y="\${ly-9}" width="\${tw}" height="16" rx="3" fill="var(--bg)" fill-opacity="0.92" stroke="var(--bd)" stroke-width="0.5"\${opacityAttr}/>\`;
     s+=\`<text x="\${lx}" y="\${ly+2}" text-anchor="middle" font-size="8" font-family="monospace" fill="\${color}"\${opacityAttr}>\${label}</text>\`;
@@ -886,7 +949,7 @@ function drawArrows(){
       const inPort=inPorts.get(t.to)||0;
       outPorts.set(t.from,outPort+1);
       inPorts.set(t.to,inPort+1);
-      s+=drawEdgeWithPorts(fromEl,toEl,outPort,inPort,t.action,'var(--accent)',isHighlighted,1,obstacles);
+      s+=drawEdgeWithPorts(fromEl,toEl,outPort,inPort,t.action,'var(--accent)',isHighlighted,1,obstacles,elkRoute(null,t.id,fromEl,toEl));
     }
   });
   svg.innerHTML=s;
@@ -916,7 +979,7 @@ function drawArrowsWithPath(scenario){
       const inPort=inPorts.get(t.to)||0;
       outPorts.set(t.from,outPort+1);
       inPorts.set(t.to,inPort+1);
-      s+=drawEdgeWithPorts(fromEl,toEl,outPort,inPort,isInPath?t.action:null,color,isInPath,opacity,obstacles);
+      s+=drawEdgeWithPorts(fromEl,toEl,outPort,inPort,isInPath?t.action:null,color,isInPath,opacity,obstacles,elkRoute(null,t.id,fromEl,toEl));
     }
   });
   svg.innerHTML=s;
@@ -1001,18 +1064,7 @@ function renderPathStoryboard(cujId,scenarioIdx){
   container.classList.add('active');
   container.innerHTML='';
 
-  const pathIds=scenario.path.split(',').map(s=>s.trim());
-
-  const visitedStates=[];
-  for(const trId of pathIds){
-    const tr=transitions.find(t=>t.id===trId);
-    if(tr){
-      if(visitedStates.length===0||visitedStates[visitedStates.length-1]!==tr.from){
-        visitedStates.push(tr.from);
-      }
-      visitedStates.push(tr.to);
-    }
-  }
+  const visitedStates=scenarioStates(scenario);
 
   const uniqueStates=[];
   for(const stId of visitedStates){
@@ -1051,17 +1103,9 @@ function renderPathStoryboard(cujId,scenarioIdx){
 function highlightGraphPath(scenario){
   if(!hasGraphEntities||!scenario||!scenario.path)return;
 
-  const pathIds=scenario.path.split(',').map(s=>s.trim());
-  const pathStates=new Set();
-  for(const trId of pathIds){
-    const tr=transitions.find(t=>t.id===trId);
-    if(tr){
-      pathStates.add(tr.from);
-      pathStates.add(tr.to);
-    }
-  }
+  const pathStates=withAncestors(scenarioStates(scenario));
 
-  document.querySelectorAll('.graph-node').forEach(el=>{
+  document.querySelectorAll('.graph-node, .graph-group').forEach(el=>{
     const nodeId=el.id.replace('graph-node-','');
     if(pathStates.has(nodeId)){
       el.classList.remove('dimmed');
@@ -1074,7 +1118,7 @@ function highlightGraphPath(scenario){
 }
 
 function clearGraphHighlights(){
-  document.querySelectorAll('.graph-node').forEach(el=>{
+  document.querySelectorAll('.graph-node, .graph-group').forEach(el=>{
     el.classList.remove('dimmed');
     el.classList.remove('highlighted');
   });
@@ -1085,17 +1129,9 @@ function highlightGraphPathInCuj(cujId,scenario){
   const mapEl=document.getElementById('cuj-map-'+cujId);
   if(!mapEl)return;
 
-  const pathIds=scenario.path.split(',').map(s=>s.trim());
-  const pathStates=new Set();
-  for(const trId of pathIds){
-    const tr=transitions.find(t=>t.id===trId);
-    if(tr){
-      pathStates.add(tr.from);
-      pathStates.add(tr.to);
-    }
-  }
+  const pathStates=withAncestors(scenarioStates(scenario));
 
-  mapEl.querySelectorAll('.graph-node').forEach(el=>{
+  mapEl.querySelectorAll('.graph-node, .graph-group').forEach(el=>{
     const nodeId=el.id.replace('graph-node-','');
     if(pathStates.has(nodeId)){
       el.classList.remove('dimmed');
@@ -1110,7 +1146,7 @@ function highlightGraphPathInCuj(cujId,scenario){
 function clearGraphHighlightsInCuj(cujId){
   const mapEl=document.getElementById('cuj-map-'+cujId);
   if(!mapEl)return;
-  mapEl.querySelectorAll('.graph-node').forEach(el=>{
+  mapEl.querySelectorAll('.graph-node, .graph-group').forEach(el=>{
     el.classList.remove('dimmed');
     el.classList.remove('highlighted');
   });

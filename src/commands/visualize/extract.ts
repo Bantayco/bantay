@@ -13,6 +13,8 @@ import type {
   Component,
   VisualizerData,
 } from "./types";
+import { extractStatecharts, type Statechart } from "../../statechart/model";
+import { parseEvents, simulate } from "../../statechart/semantics";
 
 /**
  * Extract all visualizer data from an aide tree
@@ -23,6 +25,10 @@ export function extractVisualizerData(
 ): VisualizerData {
   const entities = aide.entities || {};
   const relationships = aide.relationships || [];
+  const { charts } = extractStatecharts(entities);
+  const chartById = new Map<string, Statechart>(charts.map((c) => [c.id, c]));
+  const chartOfState = new Map<string, Statechart>();
+  for (const c of charts) for (const id of c.states.keys()) chartOfState.set(id, c);
 
   // Build protected_by lookup
   const protectedBy = new Map<string, string[]>();
@@ -83,6 +89,9 @@ export function extractVisualizerData(
           invariants: protectedBy.get(id) || [],
           componentStates,
         };
+        if (entity.props?.events !== undefined) {
+          applyChartEvents(scenario, entity.props, chartById, charts);
+        }
         parentCuj.scenarios.push(scenario);
       }
     }
@@ -100,10 +109,14 @@ export function extractVisualizerData(
           }
         }
       }
+      const chart = chartOfState.get(id);
+      const chartState = chart?.states.get(id);
       screenStates.push({
         id,
         screen: String(entity.props?.screen || ""),
         componentStates,
+        ...(chartState?.parent ? { parent: chartState.parent } : {}),
+        ...(chartState ? { kind: chartState.kind } : {}),
       });
     }
   }
@@ -112,11 +125,14 @@ export function extractVisualizerData(
   const transitions: GraphTransition[] = [];
   for (const [id, entity] of Object.entries(entities)) {
     if (id.startsWith("tr_")) {
+      const from = String(entity.props?.from || "");
+      const isChartTransition = chartOfState.has(from);
       transitions.push({
         id,
-        from: String(entity.props?.from || ""),
-        to: String(entity.props?.to || ""),
-        action: String(entity.props?.action || ""),
+        from,
+        // A targetless chart transition stays where it is.
+        to: String(entity.props?.to || (isChartTransition ? from : "")),
+        action: String(entity.props?.action || (isChartTransition ? entity.props?.event || "" : "")),
         trigger: entity.props?.trigger as string | undefined,
       });
     }
@@ -175,6 +191,33 @@ export function extractVisualizerData(
     : inferScreensFromScenarios(cujs);
 
   return { cujs, screens, transitions, relationships, screenStates };
+}
+
+/**
+ * Play a scenario's events on its chart and record the path it takes.
+ * An explicit path prop is kept as written; the checker reports a mismatch.
+ */
+function applyChartEvents(
+  scenario: Scenario,
+  props: Record<string, unknown>,
+  chartById: Map<string, Statechart>,
+  charts: Statechart[]
+): void {
+  scenario.events = Array.isArray(props.events) ? props.events.join(", ") : String(props.events);
+  const chart = props.chart ? chartById.get(String(props.chart)) : charts.length === 1 ? charts[0] : undefined;
+  if (!chart) {
+    scenario.chartError = props.chart
+      ? `chart ${String(props.chart)} not found`
+      : "scenario has events but no chart prop, and the aide has more than one chart";
+    return;
+  }
+  const sim = simulate(chart, parseEvents(props.events));
+  if (!sim.ok) {
+    scenario.chartError = sim.error;
+    return;
+  }
+  scenario.steps = sim.steps;
+  if (!scenario.path) scenario.path = sim.steps.map((s) => s.tr).join(",");
 }
 
 /**
