@@ -8,8 +8,11 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdir, rm, writeFile, readFile, access } from "fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, readFile, access } from "fs/promises";
 import { join } from "path";
+import { tmpdir } from "os";
+import * as yaml from "js-yaml";
+import { runCi, LEAN_TOOLCHAIN } from "../src/commands/ci";
 
 const BUN_PATH = process.execPath;
 const PROJECT_ROOT = join(import.meta.dir, "..");
@@ -233,5 +236,51 @@ describe("Existing Workflow Handling", () => {
     );
     expect(content).toContain("Bantay Invariant Check");
     expect(content).not.toContain("old content");
+  });
+});
+
+describe("Lean setup for prover: lean invariants", () => {
+  const LEAN_AIDE = `entities:
+  chart_c:
+    props: { initial: st_a }
+  st_a:
+    parent: chart_c
+    props: { final: true }
+  inv_reach:
+    props: { statement: reach, chart: chart_c, rule: all_reachable, prover: lean }
+`;
+  let dir = "";
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "bantay-ci-lean-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  test("no Lean steps without a prover: lean invariant", async () => {
+    await writeFile(join(dir, "bantay.aide"), LEAN_AIDE.replace(", prover: lean", ""));
+    for (const provider of ["github-actions", "gitlab", "generic"] as const) {
+      const r = await runCi(dir, { provider, force: true });
+      expect(r.content).not.toContain("elan");
+    }
+  });
+
+  test("GitHub, GitLab and generic install the pinned toolchain", async () => {
+    await writeFile(join(dir, "bantay.aide"), LEAN_AIDE);
+    const gh = await runCi(dir, { provider: "github-actions", force: true });
+    expect(gh.content).toContain(`--default-toolchain ${LEAN_TOOLCHAIN}`);
+    expect(gh.content).toContain("actions/cache@v4");
+    expect(gh.content).toContain("key: lean-${{ runner.os }}-");
+    expect(gh.content.indexOf("Install Lean")).toBeLessThan(gh.content.indexOf("Run Bantay check"));
+    const parsed = yaml.load(gh.content) as { jobs: { "bantay-check": { steps: Array<{ name?: string }> } } };
+    expect(parsed.jobs["bantay-check"].steps.some((s) => s.name === "Install Lean")).toBe(true);
+
+    const gl = await runCi(dir, { provider: "gitlab", force: true });
+    const job = (yaml.load(gl.content) as { bantay: Record<string, unknown> }).bantay;
+    expect(JSON.stringify(job.before_script)).toContain(LEAN_TOOLCHAIN);
+    expect(job.after_script).toBeDefined();
+
+    const generic = await runCi(dir, { provider: "generic" });
+    expect(generic.content).toContain(`--default-toolchain ${LEAN_TOOLCHAIN}`);
   });
 });

@@ -5,7 +5,9 @@
  */
 
 import { readFile, writeFile, access, mkdir } from "fs/promises";
-import { join, dirname } from "path";
+import { join } from "path";
+import * as yaml from "js-yaml";
+import { resolveAidePath } from "@bantay/aide/node";
 
 export interface CiOptions {
   provider: "github-actions" | "gitlab" | "generic";
@@ -29,9 +31,61 @@ async function fileExists(path: string): Promise<boolean> {
 }
 
 /**
+ * The Lean toolchain CI installs for prover: lean invariants. Pinned so a
+ * new Lean release cannot change a check's result.
+ */
+export const LEAN_TOOLCHAIN = "leanprover/lean4:v4.36.0";
+const LEAN_TOOLCHAIN_DIR = LEAN_TOOLCHAIN.replace(/\//g, "--").replace(/:/g, "---");
+const ELAN_INIT = "https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh";
+
+/** True when any inv_ in the project's aide asks for a Lean proof. */
+export async function usesLeanProver(projectPath: string): Promise<boolean> {
+  try {
+    const resolved = await resolveAidePath(projectPath);
+    const tree = yaml.load(await readFile(resolved.path, "utf-8")) as {
+      entities?: Record<string, { props?: Record<string, unknown> }>;
+    };
+    return Object.entries(tree?.entities || {}).some(
+      ([id, e]) => id.startsWith("inv_") && e?.props?.prover === "lean"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Shell that installs the pinned toolchain into $ELAN_HOME (or ~/.elan) unless it is already there. */
+function leanInstallScript(home: string): string {
+  return `if [ ! -x "${home}/toolchains/${LEAN_TOOLCHAIN_DIR}/bin/lake" ]; then
+  curl -sSfL ${ELAN_INIT} | sh -s -- -y --no-modify-path --default-toolchain ${LEAN_TOOLCHAIN}
+fi`;
+}
+
+function indent(text: string, spaces: number): string {
+  const pad = " ".repeat(spaces);
+  return text
+    .split("\n")
+    .map((l) => pad + l)
+    .join("\n");
+}
+
+/**
  * Generate GitHub Actions workflow YAML
  */
-function generateGitHubWorkflow(): string {
+function generateGitHubWorkflow(lean: boolean): string {
+  const leanSteps = lean
+    ? `
+      # prover: lean invariants need Lean 4. The toolchain is cached.
+      - name: Cache Lean toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: lean-\${{ runner.os }}-${LEAN_TOOLCHAIN_DIR}
+
+      - name: Install Lean
+        run: |
+${indent(leanInstallScript("$HOME/.elan"), 10)}
+`
+    : "";
   return `name: Bantay Invariant Check
 
 on:
@@ -53,7 +107,7 @@ jobs:
 
       - name: Install dependencies
         run: bun install
-
+${leanSteps}
       - name: Run Bantay check
         run: bunx @bantay/cli check --json > bantay-results.json 2>&1 || true
 
@@ -77,14 +131,32 @@ jobs:
 /**
  * Generate GitLab CI configuration
  */
-function generateGitLabConfig(): string {
+function generateGitLabConfig(lean: boolean): string {
+  // GitLab caches only paths inside the project. The toolchain is moved
+  // out to ~/.elan for the check, so bantay never sees it as project files,
+  // and back afterwards for the cache.
+  const leanSetup = lean
+    ? `  # prover: lean invariants need Lean 4. The toolchain is cached.
+  cache:
+    key: lean-${LEAN_TOOLCHAIN_DIR}
+    paths:
+      - .elan-cache/
+  before_script:
+    - if [ -d .elan-cache ]; then mv .elan-cache "$HOME/.elan"; fi
+    - apt-get update -qq && apt-get install -y -qq curl ca-certificates > /dev/null
+    - |
+${indent(leanInstallScript("$HOME/.elan"), 6)}
+  after_script:
+    - if [ -d "$HOME/.elan" ]; then mv "$HOME/.elan" .elan-cache; fi
+`
+    : "";
   return `# Bantay invariant check stage
 # Add this to your .gitlab-ci.yml
 
 bantay:
   stage: test
   image: oven/bun:latest
-  script:
+${leanSetup}  script:
     - bun install
     - bunx @bantay/cli check --json > bantay-results.json
   artifacts:
@@ -102,14 +174,21 @@ bantay:
 /**
  * Generate generic CI instructions
  */
-function generateGenericInstructions(): string {
+function generateGenericInstructions(lean: boolean): string {
+  const leanSection = lean
+    ? `
+## Install Lean 4 (this project has prover: lean invariants)
+# Cache ~/.elan between runs to skip the ~600 MB download.
+${leanInstallScript("$HOME/.elan")}
+`
+    : "";
   return `# Bantay CI Integration
 
 Run these commands in your CI pipeline:
 
 ## Install Bun (if not available)
 curl -fsSL https://bun.sh/install | bash
-
+${leanSection}
 ## Install dependencies
 bun install
 
@@ -163,6 +242,7 @@ export async function runCi(
   options: CiOptions
 ): Promise<CiResult> {
   const { provider, force } = options;
+  const lean = await usesLeanProver(projectPath);
 
   if (provider === "github-actions") {
     const workflowDir = join(projectPath, ".github", "workflows");
@@ -184,7 +264,7 @@ export async function runCi(
     await mkdir(workflowDir, { recursive: true });
 
     // Generate and write workflow
-    const content = generateGitHubWorkflow();
+    const content = generateGitHubWorkflow(lean);
     await writeFile(outputPath, content, "utf-8");
 
     return {
@@ -210,7 +290,7 @@ export async function runCi(
     }
 
     // Generate and write config
-    const content = generateGitLabConfig();
+    const content = generateGitLabConfig(lean);
     await writeFile(outputPath, content, "utf-8");
 
     return {
@@ -223,6 +303,6 @@ export async function runCi(
   // Generic - just return instructions, don't write file
   return {
     provider: "generic",
-    content: generateGenericInstructions(),
+    content: generateGenericInstructions(lean),
   };
 }
