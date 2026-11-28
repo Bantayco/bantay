@@ -152,6 +152,14 @@ function leanFor(projectPath: string, aide: LoadedAide): Promise<LeanRunResult> 
     const invs = leanInvariants(aide).filter((i) => charts.some((c) => c.id === i.spec.chart));
     run = runLean(projectPath, charts, invs);
     leanRuns.set(key, run);
+    // Keep only successful builds: a failure (lake missing, a timeout) may
+    // not happen again once the environment changes.
+    run.then(
+      (r) => {
+        if (!r.ok) leanRuns.delete(key);
+      },
+      () => leanRuns.delete(key)
+    );
   }
   return run;
 }

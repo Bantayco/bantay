@@ -819,11 +819,16 @@ function drawEdgeWithPorts(fEl,tEl,outPort,inPort,label,color,isHighlighted,opac
   const fromId=fEl.id.replace('graph-node-','');
   const toId=tEl.id.replace('graph-node-','');
 
+  // Use each element's real size: a compound state's .graph-group box is
+  // not card-sized. Cards stack their ports from the top; a group's edges
+  // meet its side at the middle.
+  const fW=fEl.offsetWidth||nodeW,fH=fEl.offsetHeight||nodeH,tH=tEl.offsetHeight||nodeH;
   const baseY=120;
-  const outY=fRect.y+baseY+outPort*portSpacing;
-  const inY=tRect.y+baseY+inPort*portSpacing;
+  const portY=(el,h,port)=>el.classList.contains('graph-group')?h/2:Math.min(baseY+port*portSpacing,h-20);
+  const outY=fRect.y+portY(fEl,fH,outPort);
+  const inY=tRect.y+portY(tEl,tH,inPort);
 
-  const a={x:fRect.x+nodeW,y:outY};
+  const a={x:fRect.x+fW,y:outY};
   const b={x:tRect.x,y:inY};
 
   const mid='ah-'+Math.random().toString(36).slice(2,8);

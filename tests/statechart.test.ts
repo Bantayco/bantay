@@ -784,3 +784,38 @@ describe("review fixes", () => {
     }
   });
 });
+
+describe("Lean run cache", () => {
+  const lake = findLake();
+  const withLake = lake ? test : test.skip;
+
+  withLake(
+    "a failed run is not reused once lake is available",
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), "bantay-leancache-"));
+      const cache = await mkdtemp(join(tmpdir(), "bantay-cache-"));
+      const saved = { lake: process.env.BANTAY_LAKE, cache: process.env.BANTAY_CACHE_DIR };
+      process.env.BANTAY_CACHE_DIR = cache;
+      try {
+        await cp(EXAMPLE, dir, { recursive: true, filter: (src) => !src.includes(".bantay") && !src.endsWith("visualizer.html") });
+        clearLeanCache();
+        process.env.BANTAY_LAKE = join(dir, "no-such-lake");
+        const missing = await runCheck(dir);
+        expect(missing.results.some((r) => r.invariant.category === "statechart" && r.status === "fail")).toBe(true);
+
+        process.env.BANTAY_LAKE = lake!;
+        const found = await runCheck(dir);
+        const statechart = found.results.filter((r) => r.invariant.category === "statechart");
+        expect(statechart.every((r) => r.status === "pass")).toBe(true);
+      } finally {
+        if (saved.lake === undefined) delete process.env.BANTAY_LAKE;
+        else process.env.BANTAY_LAKE = saved.lake;
+        if (saved.cache === undefined) delete process.env.BANTAY_CACHE_DIR;
+        else process.env.BANTAY_CACHE_DIR = saved.cache;
+        await rm(dir, { recursive: true, force: true });
+        await rm(cache, { recursive: true, force: true });
+      }
+    },
+    120_000
+  );
+});
