@@ -33,7 +33,7 @@
   "dependencies": {
     "@bantay/aide": "github:Bantayco/aide",
     "js-yaml": "^4.1.0",
-    "elkjs": "^0.12.2"
+    "elkjs": "0.12.2"
   },
   "devDependencies": {
     "@types/bun": "latest"

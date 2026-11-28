@@ -95,10 +95,16 @@ When a rule fails, the check prints the path that breaks it.
 ## Lean
 
 With `prover: lean`, `bantay check` also writes a Lake project to
-`.bantay/lean/` and runs `lake build`. The invariant passes only if
-Lean accepts the proof. If `lake` is not installed the invariant fails;
-a requested proof never passes silently. Set `BANTAY_LAKE` to point at
-a specific `lake`.
+Bantay's cache (`~/.cache/bantay/lean/<hash of the project path>`, or
+under `$XDG_CACHE_HOME` or `$BANTAY_CACHE_DIR`) and runs `lake build`
+there. Nothing is written into your project, and anything in that
+directory that Bantay did not generate is removed before the build. The
+invariant passes only if Lean accepts the proof. If `lake` is not
+installed the invariant fails; a requested proof never passes silently.
+
+Bantay runs `lake` from an installed elan toolchain (the default one),
+never through elan's `lake` proxy, which could download a toolchain. Set
+`BANTAY_LAKE` to point at a specific `lake`.
 
 How it works: TypeScript flattens the chart to its leaf states and
 computes a certificate (a spanning tree, distances to a final state, or

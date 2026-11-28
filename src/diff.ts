@@ -20,6 +20,9 @@ const FILE_CATEGORY_MAP: Array<{ pattern: RegExp; category: string }> = [
   // Log-related files affect logging invariants
   { pattern: /log(ger)?\./, category: "logging" },
   { pattern: /console\./, category: "logging" },
+
+  // Statecharts and their invariants live in the aide
+  { pattern: /\.aide$/, category: "statechart" },
 ];
 
 export async function getGitDiff(

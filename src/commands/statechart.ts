@@ -4,7 +4,7 @@
  *   validate   check every chart_ is well formed and every scenario's events play out
  *   scenarios  print scenarios that cover every transition, ready to paste into the aide
  *   xstate     print a chart as XState-style machine JSON
- *   lean       write the Lean project to .bantay/lean and build it
+ *   lean       write the Lean project to Bantay's cache and build it
  */
 
 import { readFile } from "fs/promises";
@@ -14,7 +14,7 @@ import { resolveAidePath } from "@bantay/aide/node";
 import { extractStatecharts, guardToString, type AideEntityLike, type Statechart } from "../statechart/model";
 import { deriveScenarios } from "../statechart/semantics";
 import { parseRuleSpec } from "../statechart/rules";
-import { runLean } from "../statechart/lean-runner";
+import { leanRoot, runLean } from "../statechart/lean-runner";
 import type { LeanInvariant } from "../statechart/lean";
 import { scenarioViolations } from "../checkers/statechart";
 
@@ -43,13 +43,26 @@ export async function runStatechart(
     return { output: `Chart ${opts.chart} not found. Charts: ${charts.map((c) => c.id).join(", ")}`, exitCode: 1 };
   }
 
+  // With --chart, report only that chart's issues and scenarios.
+  const pickedIds = new Set(picked.map((c) => c.id));
+  const pickedIssues = issues.filter((i) => pickedIds.has(i.chart));
+  const pickedEntities = opts.chart
+    ? Object.fromEntries(
+        Object.entries(entities).filter(([id, e]) => {
+          if (!id.startsWith("sc_")) return true;
+          const chart = e.props?.chart;
+          return chart ? pickedIds.has(String(chart)) : charts.length === 1;
+        })
+      )
+    : entities;
+
   switch (sub) {
     case "validate": {
       const problems = [
-        ...issues.map((i) => i.message),
-        ...scenarioViolations({ file, content, entities, charts, issues }).map((v) => v.message),
+        ...pickedIssues.map((i) => i.message),
+        ...scenarioViolations({ file, content, entities: pickedEntities, charts, issues }).map((v) => v.message),
       ];
-      const lines = charts.map(
+      const lines = picked.map(
         (c) => `${c.id}: ${c.states.size} states, ${c.transitions.length} transitions`
       );
       if (problems.length) lines.push("", ...problems.map((p) => `✗ ${p}`));
@@ -73,9 +86,8 @@ export async function runStatechart(
       return { output: JSON.stringify(machines.length === 1 ? machines[0] : machines, null, 2), exitCode: 0 };
     }
     case "lean": {
-      const broken = new Set(issues.map((i) => i.chart));
-      if (picked.some((c) => broken.has(c.id))) {
-        return { output: issues.map((i) => `✗ ${i.message}`).join("\n"), exitCode: 1 };
+      if (pickedIssues.length) {
+        return { output: pickedIssues.map((i) => `✗ ${i.message}`).join("\n"), exitCode: 1 };
       }
       const invs: LeanInvariant[] = [];
       for (const [id, e] of Object.entries(entities)) {
@@ -85,7 +97,7 @@ export async function runStatechart(
         invs.push({ invId: id, spec, statement: String(e.props?.statement || id) });
       }
       const res = await runLean(projectPath, picked, invs);
-      const lines = [`Lean project: .bantay/lean${res.lake ? ` (lake: ${res.lake})` : ""}`];
+      const lines = [`Lean project: ${res.root || leanRoot(projectPath)}${res.lake ? ` (lake: ${res.lake})` : ""}`];
       for (const inv of invs) {
         const r = res.results.get(inv.invId)!;
         lines.push(`${r.ok ? "✓" : "✗"} ${inv.invId} (${inv.spec.rule})${r.ok ? "" : `: ${r.message}`}`);

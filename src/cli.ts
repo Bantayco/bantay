@@ -143,7 +143,7 @@ Examples:
   bantay visualize --output docs/map.html   Custom output path
   bantay statechart validate Check charts and scenario events
   bantay statechart scenarios --chart chart_x   Print covering scenarios
-  bantay statechart lean     Write and build Lean proofs in .bantay/lean
+  bantay statechart lean     Write and build Lean proofs (in ~/.cache/bantay)
   bantay derive-graph        Derive graph from aide actions
   bantay derive-graph --json Output as JSON
   bantay journeys            Cluster graph and propose journeys

@@ -6,7 +6,7 @@
       "name": "bantay",
       "dependencies": {
         "@bantay/aide": "github:Bantayco/aide",
-        "elkjs": "^0.12.2",
+        "elkjs": "0.12.2",
         "js-yaml": "^4.1.0",
       },
       "devDependencies": {

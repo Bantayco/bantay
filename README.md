@@ -102,7 +102,7 @@ bantay diff                   Show classified aide changes
 bantay statechart validate    Check charts and that scenario events play out
 bantay statechart scenarios   Print scenarios that cover every transition
 bantay statechart xstate      Export a chart as XState-style JSON
-bantay statechart lean        Write and build Lean 4 proofs in .bantay/lean
+bantay statechart lean        Write and build Lean 4 proofs (in ~/.cache/bantay)
 ```
 See [docs/statecharts.md](docs/statecharts.md) and [examples/chat-send](examples/chat-send).
 

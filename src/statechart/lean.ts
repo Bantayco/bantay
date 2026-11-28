@@ -1,7 +1,8 @@
 /**
  * Lean 4 export for statecharts.
  *
- * Bantay writes a small Lake project under .bantay/lean/:
+ * Bantay writes a small Lake project to a cache directory it owns
+ * (see leanRoot in lean-runner.ts):
  *
  *   Bantay/Graph.lean                 generic definitions and soundness proofs
  *   BantayCharts/<chart>.lean         the flattened chart: states, transitions, edges
@@ -9,8 +10,9 @@
  *                                     proved from a certificate by `decide`
  *
  * TypeScript finds the answer (and the counterexample when there is one);
- * Lean's kernel re-checks it. No Mathlib and no lean-toolchain file, so a
- * build never downloads anything.
+ * Lean's kernel re-checks it. No Mathlib and no dependencies, and lake is
+ * run from an installed toolchain rather than elan's proxy, so a build
+ * never downloads anything.
  */
 
 // Bundled as text so `bun build` output carries it.
@@ -54,6 +56,8 @@ function edgeLit(e: FlatEdge): string {
 
 /** A Bool-valued match. Lean rejects a redundant wildcard, so it is added only when needed. */
 function boolMatch(name: string, type: string, trues: string[], all: string[]): string {
+  // A type with no constructors has no arms to match: Lean wants `nomatch`.
+  if (all.length === 0) return `def ${name} : ${type} → Bool := fun t => nomatch t`;
   const lines = [`def ${name} : ${type} → Bool`];
   const set = new Set(trues);
   for (const t of all) if (set.has(t)) lines.push(`  | .${leanIdent(t)} => true`);

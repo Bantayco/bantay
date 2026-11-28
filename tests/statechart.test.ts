@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { cp, mkdtemp, readFile, rm, writeFile } from "fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "fs/promises";
+import { existsSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import * as yaml from "js-yaml";
@@ -7,7 +8,7 @@ import { extractStatecharts, type AideEntityLike, type Statechart } from "../src
 import { deriveScenarios, flatten, parseEvents, reach, simulate } from "../src/statechart/semantics";
 import { evaluateRule, parseRuleSpec } from "../src/statechart/rules";
 import { buildLeanProject } from "../src/statechart/lean";
-import { errorsByModule, findLake, runLean, writeLeanProject } from "../src/statechart/lean-runner";
+import { errorsByModule, findLake, leanRoot, runLean, writeLeanProject } from "../src/statechart/lean-runner";
 import { clearLeanCache, scenarioViolations } from "../src/checkers/statechart";
 import { runCheck } from "../src/commands/check";
 
@@ -465,5 +466,195 @@ describe("bantay statechart command", () => {
 
     const bad = await runStatechart(EXAMPLE, "xstate", { chart: "chart_nope" });
     expect(bad.exitCode).toBe(1);
+  });
+});
+
+describe("Lean runner hardening", () => {
+  const saved: Record<string, string | undefined> = {};
+  let cache = "";
+  beforeAll(async () => {
+    cache = await mkdtemp(join(tmpdir(), "bantay-cache-"));
+    for (const k of ["BANTAY_CACHE_DIR", "BANTAY_LAKE", "ELAN_HOME", "PATH"]) saved[k] = process.env[k];
+    process.env.BANTAY_CACHE_DIR = cache;
+  });
+  afterAll(async () => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    await rm(cache, { recursive: true, force: true });
+  });
+
+  const fire = (chart: Statechart) => [
+    { invId: "inv_a", spec: { chart: chart.id, rule: "all_reachable" as const }, statement: "a" },
+    { invId: "inv_b", spec: { chart: chart.id, rule: "no_dead_ends" as const }, statement: "b" },
+  ];
+
+  test("builds outside the project and removes files Bantay did not write", async () => {
+    const project = await mkdtemp(join(tmpdir(), "bantay-proj-"));
+    try {
+      const chart = chartOf(await exampleEntities());
+      const root = leanRoot(project);
+      expect(root.startsWith(cache)).toBe(true);
+      await Bun.write(join(root, "lakefile.lean"), "-- planted");
+      await Bun.write(join(root, "Evil", "X.lean"), "-- planted");
+      await Bun.write(join(root, ".lake", "keep"), "cache");
+      const { root: written } = await writeLeanProject(project, [chart], fire(chart));
+      expect(written).toBe(root);
+      expect(existsSync(join(root, "lakefile.lean"))).toBe(false);
+      expect(existsSync(join(root, "Evil"))).toBe(false);
+      expect(existsSync(join(root, "lakefile.toml"))).toBe(true);
+      expect(existsSync(join(root, ".lake", "keep"))).toBe(true);
+      expect(await readdir(project)).toEqual([]);
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses to build in a symlinked directory", async () => {
+    const project = await mkdtemp(join(tmpdir(), "bantay-proj-"));
+    const elsewhere = await mkdtemp(join(tmpdir(), "bantay-elsewhere-"));
+    const lake = join(elsewhere, "lake");
+    await Bun.write(lake, "#!/bin/sh\nexit 0\n");
+    await chmod(lake, 0o755);
+    process.env.BANTAY_LAKE = lake;
+    try {
+      const chart = chartOf(await exampleEntities());
+      const root = leanRoot(project);
+      await mkdir(join(root, ".."), { recursive: true });
+      await symlink(elsewhere, root);
+      const res = await runLean(project, [chart], fire(chart));
+      expect(res.ok).toBe(false);
+      expect(res.results.get("inv_a")!.message).toContain("symlink");
+      await rm(root);
+    } finally {
+      delete process.env.BANTAY_LAKE;
+      await rm(project, { recursive: true, force: true });
+      await rm(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  test("one rejected proof does not fail its siblings; a chart error fails all", async () => {
+    const project = await mkdtemp(join(tmpdir(), "bantay-proj-"));
+    const bin = await mkdtemp(join(tmpdir(), "bantay-fakelake-"));
+    try {
+      const chart = chartOf(await exampleEntities());
+      const invs = fire(chart);
+      const { modules } = await writeLeanProject(project, [chart], invs);
+      const modA = modules.get("inv_a")!;
+      const target = (p: string) => p.replace(/\.lean$/, "").split("/").join(".");
+      const lake = join(bin, "lake");
+      const run = async (body: string) => {
+        await Bun.write(lake, `#!/bin/sh\ncat <<'OUT'\n${body}\nOUT\nexit 1\n`);
+        await chmod(lake, 0o755);
+        process.env.BANTAY_LAKE = lake;
+        return runLean(project, [chart], invs);
+      };
+
+      const one = await run(
+        `error: ././././${modA}:3:2: decide failed\nSome required targets logged failures:\n- ${target(modA)}`
+      );
+      expect(one.results.get("inv_a")!.ok).toBe(false);
+      expect(one.results.get("inv_a")!.message).toContain("line 3: decide failed");
+      expect(one.results.get("inv_b")!.ok).toBe(true);
+
+      const chartMod = `BantayCharts/${modA.split("/")[1]}.lean`;
+      const all = await run(
+        `error: ./${chartMod}:1:0: unknown identifier\nSome required targets logged failures:\n- ${target(chartMod)}`
+      );
+      expect(all.results.get("inv_a")!.ok).toBe(false);
+      expect(all.results.get("inv_b")!.ok).toBe(false);
+
+      const unparsed = await run("something went wrong");
+      expect(unparsed.results.get("inv_b")!.ok).toBe(false);
+    } finally {
+      delete process.env.BANTAY_LAKE;
+      await rm(project, { recursive: true, force: true });
+      await rm(bin, { recursive: true, force: true });
+    }
+  });
+
+  test("findLake uses a toolchain's own lake, never elan's proxy", async () => {
+    const home = await mkdtemp(join(tmpdir(), "bantay-elan-"));
+    delete process.env.BANTAY_LAKE;
+    process.env.ELAN_HOME = home;
+    try {
+      await Bun.write(join(home, "bin", "lake"), "#!/bin/sh\n");
+      await chmod(join(home, "bin", "lake"), 0o755);
+      process.env.PATH = join(home, "bin");
+      expect(findLake()).toBeNull();
+
+      for (const t of ["leanprover--lean4---v4.1.0", "leanprover--lean4---v4.9.0"]) {
+        await Bun.write(join(home, "toolchains", t, "bin", "lake"), "#!/bin/sh\n");
+      }
+      await Bun.write(join(home, "settings.toml"), 'default_toolchain = "leanprover/lean4:v4.1.0"\n');
+      expect(findLake()).toBe(join(home, "toolchains", "leanprover--lean4---v4.1.0", "bin", "lake"));
+    } finally {
+      process.env.PATH = saved.PATH;
+      delete process.env.ELAN_HOME;
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Lean export edge cases", () => {
+  test("a chart with no transitions still emits a valid precedence match", async () => {
+    const { charts } = extractStatecharts({
+      chart_e: { props: { initial: "st_only" } },
+      st_only: { parent: "chart_e", props: { final: true } },
+    });
+    const chart = charts[0]!;
+    expect(chart.transitions.length).toBe(0);
+    const spec = { chart: chart.id, rule: "precedence" as const, before: "approve", after: "send" };
+    const p = await buildLeanProject([chart], [{ invId: "inv_p", spec, statement: "p" }]);
+    const inv = p.files.find((f) => f.path.endsWith("inv_p.lean"))!.content;
+    expect(inv).toContain("def isBefore : Tr → Bool := fun t => nomatch t");
+    expect(inv).toContain("def isAfter : Tr → Bool := fun t => nomatch t");
+  });
+});
+
+describe("statechart --chart filtering", () => {
+  test("validate --chart ignores other charts' problems", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bantay-two-charts-"));
+    try {
+      const tree = yaml.load(await readFile(join(EXAMPLE, "bantay.aide"), "utf-8")) as {
+        entities: Record<string, AideEntityLike>;
+      };
+      tree.entities.chart_broken = { props: { name: "Broken" } };
+      tree.entities.st_lonely = { parent: "chart_broken", props: {} };
+      tree.entities.sc_broken = { props: { chart: "chart_broken", events: "NOPE" } };
+      await writeFile(join(dir, "bantay.aide"), yaml.dump(tree));
+      const { runStatechart } = await import("../src/commands/statechart");
+      const all = await runStatechart(dir, "validate");
+      expect(all.exitCode).toBe(1);
+      const one = await runStatechart(dir, "validate", { chart: "chart_chat_send" });
+      expect(one.output).not.toContain("chart_broken");
+      expect(one.exitCode).toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("statechart invariants under --diff", () => {
+  test("an aide change selects statechart invariants even beside other files", async () => {
+    const { getGitDiff } = await import("../src/diff");
+    const dir = await mkdtemp(join(tmpdir(), "bantay-diff-"));
+    const git = (...args: string[]) =>
+      Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: dir });
+    try {
+      git("init", "-q");
+      await writeFile(join(dir, "bantay.aide"), "entities: {}\n");
+      await writeFile(join(dir, "schema.prisma"), "model A {}\n");
+      git("add", ".");
+      git("commit", "-qm", "init");
+      await writeFile(join(dir, "bantay.aide"), "entities: { x: {} }\n");
+      await writeFile(join(dir, "schema.prisma"), "model B {}\n");
+      const d = await getGitDiff(dir);
+      expect(d.categories.has("statechart")).toBe(true);
+      expect(d.categories.has("schema")).toBe(true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
