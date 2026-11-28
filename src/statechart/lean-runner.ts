@@ -247,6 +247,22 @@ export async function runLean(
     return { ran: false, ok: false, lake, root, output: msg, results };
   }
 
+  resultsFromBuild(invariants, modules, root, { output, exitCode, timedOut }, results);
+  return { ran: true, ok: exitCode === 0, lake, root, output, results };
+}
+
+/**
+ * Turn a finished lake build into one result per invariant. Exported so
+ * tests can feed it real Lake output.
+ */
+export function resultsFromBuild(
+  invariants: LeanInvariant[],
+  modules: Map<string, string>,
+  root: string,
+  build: { output: string; exitCode: number; timedOut?: boolean },
+  results: Map<string, LeanInvariantResult> = new Map()
+): Map<string, LeanInvariantResult> {
+  const { output, exitCode, timedOut = false } = build;
   const errors = errorsByModule(output, root);
   const invModules = new Set(modules.values());
   // Errors outside any invariant's module (the chart or the library) fail every invariant.
@@ -280,7 +296,7 @@ export async function runLean(
       results.set(inv.invId, { ok: true, module: mod });
     }
   }
-  return { ran: true, ok: exitCode === 0, lake, root, output, results };
+  return results;
 }
 
 /**

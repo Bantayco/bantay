@@ -8,7 +8,7 @@ import { extractStatecharts, type AideEntityLike, type Statechart } from "../src
 import { deriveScenarios, flatten, parseEvents, reach, simulate } from "../src/statechart/semantics";
 import { evaluateRule, parseRuleSpec } from "../src/statechart/rules";
 import { buildLeanProject } from "../src/statechart/lean";
-import { errorsByModule, findLake, leanRoot, runLean, writeLeanProject } from "../src/statechart/lean-runner";
+import { errorsByModule, findLake, leanRoot, resultsFromBuild, runLean, writeLeanProject } from "../src/statechart/lean-runner";
 import { clearLeanCache, scenarioViolations } from "../src/checkers/statechart";
 import { runCheck } from "../src/commands/check";
 
@@ -657,4 +657,78 @@ describe("statechart invariants under --diff", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe("Lean runner against real lake", () => {
+  const lake = findLake();
+  const withLake = lake ? test : test.skip;
+  let saved: string | undefined;
+  let cache = "";
+  beforeAll(async () => {
+    saved = process.env.BANTAY_CACHE_DIR;
+    cache = await mkdtemp(join(tmpdir(), "bantay-cache-"));
+    process.env.BANTAY_CACHE_DIR = cache;
+  });
+  afterAll(async () => {
+    if (saved === undefined) delete process.env.BANTAY_CACHE_DIR;
+    else process.env.BANTAY_CACHE_DIR = saved;
+    await rm(cache, { recursive: true, force: true });
+  });
+
+  withLake(
+    "a chart with no transitions proves a precedence rule (nomatch compiles)",
+    async () => {
+      const project = await mkdtemp(join(tmpdir(), "bantay-empty-"));
+      try {
+        const { charts } = extractStatecharts({
+          chart_e: { props: { initial: "st_only" } },
+          st_only: { parent: "chart_e", props: { final: true } },
+        });
+        const spec = { chart: "chart_e", rule: "precedence" as const, before: "approve", after: "send" };
+        const res = await runLean(project, charts, [{ invId: "inv_p", spec, statement: "p" }]);
+        expect(res.output).not.toContain("error");
+        expect(res.ok).toBe(true);
+        expect(res.results.get("inv_p")!.ok).toBe(true);
+      } finally {
+        await rm(project, { recursive: true, force: true });
+      }
+    },
+    120_000
+  );
+
+  withLake(
+    "a forged proof fails only its own invariant",
+    async () => {
+      const project = await mkdtemp(join(tmpdir(), "bantay-sibling-"));
+      try {
+        const chart = chartOf(await exampleEntities());
+        const invs = [
+          { invId: "inv_reach", spec: { chart: chart.id, rule: "all_reachable" as const }, statement: "r" },
+          {
+            invId: "inv_approve",
+            spec: { chart: chart.id, rule: "precedence" as const, before: "approve", after: "send" },
+            statement: "a",
+          },
+        ];
+        const { root, modules } = await writeLeanProject(project, [chart], invs);
+        const file = join(root, modules.get("inv_approve")!);
+        const src = await readFile(file, "utf-8");
+        await writeFile(file, src.replace("| .st_sending, true => true", "| .st_sending, _ => true"));
+        const proc = Bun.spawn([lake!, "build"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+        const [exitCode, out, err] = await Promise.all([
+          proc.exited,
+          new Response(proc.stdout).text(),
+          new Response(proc.stderr).text(),
+        ]);
+        expect(exitCode).not.toBe(0);
+        const results = resultsFromBuild(invs, modules, root, { output: out + err, exitCode });
+        expect(results.get("inv_approve")!.ok).toBe(false);
+        expect(results.get("inv_approve")!.message).toContain("Lean rejected");
+        expect(results.get("inv_reach")!.ok).toBe(true);
+      } finally {
+        await rm(project, { recursive: true, force: true });
+      }
+    },
+    120_000
+  );
 });
