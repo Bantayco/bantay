@@ -62,7 +62,7 @@ Rules this project must never break. Generated from bantay.aide.
 
 ## Security
 
-- [ ] **inv_no_code_execution**: bantay core never imports, requires, or evals project code. Built-in checkers use static analysis only.
+- [ ] **inv_no_code_execution**: bantay core never imports, requires, or evals project code. Built-in checkers use static analysis only; the opt-in Lean tier (prover: lean) runs lake only on files Bantay generates.
   - Threat: Arbitrary code execution triggered by scanning a project
 - [ ] **inv_checker_sandboxed**: Project and community checkers run in a sandboxed subprocess with no access to bantay internals or the ability to modify files
   - Threat: Malicious project checker escapes sandbox and modifies codebase or exfiltrates data

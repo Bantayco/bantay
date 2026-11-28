@@ -488,7 +488,7 @@ entities:
   inv_no_code_execution:
     parent: invariants
     props:
-      statement: bantay core never imports, requires, or evals project code. Built-in checkers use static analysis only.
+      statement: "bantay core never imports, requires, or evals project code. Built-in checkers use static analysis only; the opt-in Lean tier (prover: lean) runs lake only on files Bantay generates."
       category: security
       threat_signal: Arbitrary code execution triggered by scanning a project
       done: false
@@ -563,6 +563,12 @@ entities:
       text: Built with Bun. Published to npm. Consumable via bunx or npx.
       domain: stack
       rationale: Claude Code ships as a Bun executable. Anthropic acquired Bun. The primary user already has Bun on their machine. bun init generates CLAUDE.md. The toolchain is pre-wired. npm distribution ensures Node users aren't excluded.
+  con_runtime_dependencies:
+    parent: constraints
+    props:
+      text: init, check, ci and export use no external runtime dependencies beyond js-yaml and @bantay/aide. Opt-in commands (visualize) may use a vetted, dependency-free library, pinned to an exact version and loaded lazily — elkjs for graph layout.
+      domain: stack
+      rationale: Every dependency is code that runs on the user's machine, and the core commands are the ones that run in CI on every PR. Graph layout is a solved, hard problem; elkjs has no dependencies of its own, and loading it only from visualize keeps it off the enforcement path.
   con_bin_field:
     parent: constraints
     props:
@@ -590,9 +596,9 @@ entities:
   con_static_analysis_only:
     parent: constraints
     props:
-      text: Built-in checkers use static analysis only — AST parsing, glob, regex, schema inspection. No project code execution.
+      text: "Built-in checkers use static analysis only — AST parsing, glob, regex, schema inspection. No project code execution. One exception, opt-in per invariant with prover: lean — the statechart checker runs lake build on a Lake project Bantay generates in a cache directory it owns outside the project, using an already installed toolchain, never elan's proxy."
       domain: security
-      rationale: Built-in checkers run in the bantay process, not sandboxed. They must be safe by construction. Static analysis means they read files but never execute them. Project and community checkers CAN execute code, but only in a sandboxed subprocess — different trust boundary.
+      rationale: Built-in checkers run in the bantay process, not sandboxed. They must be safe by construction. Static analysis means they read files but never execute them. Project and community checkers CAN execute code, but only in a sandboxed subprocess — different trust boundary. The Lean tier keeps that guarantee because nothing it builds comes from the project — the directory is pruned to Bantay's own generated files before each build — and Lean's kernel is what makes a proof worth more than the TypeScript check.
   con_invariants_md_is_truth:
     parent: constraints
     props:

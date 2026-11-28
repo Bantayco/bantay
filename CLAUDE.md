@@ -10,14 +10,14 @@ Four commands: `bantay init`, `bantay check`, `bantay ci`, `bantay export`.
 
 - Bun runtime, TypeScript
 - Published to npm as `@bantay/cli`
-- Zero external runtime dependencies — use Bun built-ins for file I/O, glob, testing
+- Zero external runtime dependencies in init, check, ci and export — use Bun built-ins for file I/O, glob, testing. Opt-in commands may use a vetted, dependency-free library, pinned and loaded lazily (visualize uses elkjs). See con_runtime_dependencies.
 - AST parsing: ts-morph for TypeScript/JavaScript projects
 - YAML parsing: built-in or js-yaml for bantay.config.yml
 - CLI framework: keep it minimal — Bun.argv or commander at most
 
 ## Architectural Constraints
 
-- **Static analysis only.** bantay check uses AST parsing, glob, regex, schema inspection. Never import, require, or eval project code. A malicious project must not be able to execute code through bantay.
+- **Static analysis only.** bantay check uses AST parsing, glob, regex, schema inspection. Never import, require, or eval project code. A malicious project must not be able to execute code through bantay. The one exception is the opt-in Lean tier (`prover: lean`): it runs `lake build` on files Bantay generates in its own cache directory outside the project, with an installed toolchain, offline.
 - **invariants.md is the single source of truth.** No invariant is enforced that isn't defined in this file. No hidden rules. No defaults that aren't in the generated file.
 - **Agent context exports use section markers.** `<!-- bantay:start -->` and `<!-- bantay:end -->` delimit the Bantay section. Content outside markers is never touched.
 - **CI output: JSON to stdout, human summary to stderr.** Never mix them. JSON includes timestamp, commit SHA, invariant IDs, pass/fail per invariant.
@@ -99,13 +99,15 @@ Use bun:test. Every invariant from bantay.aide becomes a test:
 
 - **con_no_inline_shell**: invariants.md never contains executable code. No check: fields with shell commands. All enforcement goes through checker modules (built-in, community, or project).
   - *Rationale*: Inline shell commands in invariants.md would mean Bantay executes arbitrary user code during bantay check. This violates inv_no_code_execution. A malicious invariants.md could run destructive commands. Checker modules in .bantay/checkers/ are sandboxed and explicit. Shell strings in markdown are neither.
-- **con_static_analysis_only**: Built-in checkers use static analysis only — AST parsing, glob, regex, schema inspection. No project code execution.
-  - *Rationale*: Built-in checkers run in the bantay process, not sandboxed. They must be safe by construction. Static analysis means they read files but never execute them. Project and community checkers CAN execute code, but only in a sandboxed subprocess — different trust boundary.
+- **con_static_analysis_only**: Built-in checkers use static analysis only — AST parsing, glob, regex, schema inspection. No project code execution. One exception, opt-in per invariant with prover: lean — the statechart checker runs lake build on a Lake project Bantay generates in a cache directory it owns outside the project, using an already installed toolchain, never elan's proxy.
+  - *Rationale*: Built-in checkers run in the bantay process, not sandboxed. They must be safe by construction. Static analysis means they read files but never execute them. Project and community checkers CAN execute code, but only in a sandboxed subprocess — different trust boundary. The Lean tier keeps that guarantee because nothing it builds comes from the project — the directory is pruned to Bantay's own generated files before each build — and Lean's kernel is what makes a proof worth more than the TypeScript check.
 
 #### Stack
 
 - **con_bun_runtime**: Built with Bun. Published to npm. Consumable via bunx or npx.
   - *Rationale*: Claude Code ships as a Bun executable. Anthropic acquired Bun. The primary user already has Bun on their machine. bun init generates CLAUDE.md. The toolchain is pre-wired. npm distribution ensures Node users aren't excluded.
+- **con_runtime_dependencies**: init, check, ci and export use no external runtime dependencies beyond js-yaml and @bantay/aide. Opt-in commands (visualize) may use a vetted, dependency-free library, pinned to an exact version and loaded lazily — elkjs for graph layout.
+  - *Rationale*: Every dependency is code that runs on the user's machine, and the core commands are the ones that run in CI on every PR. Graph layout is a solved, hard problem; elkjs has no dependencies of its own, and loading it only from visualize keeps it off the enforcement path.
 - **con_bin_field**: package.json bin field maps 'bantay' to src/cli.ts. Bun runs TypeScript directly — no build step.
   - *Rationale*: A CLI that can't be invoked by its name isn't a CLI. The bin field is what makes bunx @bantay/cli init, bun link, and npm global install work. Without it the user types bun run src/cli.ts which is not a product.
 
@@ -158,7 +160,7 @@ Use bun:test. Every invariant from bantay.aide becomes a test:
 
 #### Security
 
-- **inv_no_code_execution**: bantay core never imports, requires, or evals project code. Built-in checkers use static analysis only.
+- **inv_no_code_execution**: bantay core never imports, requires, or evals project code. Built-in checkers use static analysis only; the opt-in Lean tier (prover: lean) runs lake only on files Bantay generates.
 - **inv_checker_sandboxed**: Project and community checkers run in a sandboxed subprocess with no access to bantay internals or the ability to modify files
 - **inv_no_inline_shell**: invariants.md never contains executable shell commands. Enforcement is through checker modules only.
 - **inv_no_network**: Bantay CLI makes zero network requests during init, check, ci, or export
