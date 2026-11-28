@@ -53,10 +53,16 @@ export async function usesLeanProver(projectPath: string): Promise<boolean> {
   }
 }
 
-/** Shell that installs the pinned toolchain into $ELAN_HOME (or ~/.elan) unless it is already there. */
+/**
+ * Shell that installs the pinned toolchain into the given elan home unless
+ * it is already there. elan-init only records the default toolchain and
+ * leaves the download to first use through its proxy, which Bantay never
+ * calls, so the toolchain is installed explicitly.
+ */
 function leanInstallScript(home: string): string {
   return `if [ ! -x "${home}/toolchains/${LEAN_TOOLCHAIN_DIR}/bin/lake" ]; then
   curl -sSfL ${ELAN_INIT} | sh -s -- -y --no-modify-path --default-toolchain ${LEAN_TOOLCHAIN}
+  "${home}/bin/elan" toolchain install ${LEAN_TOOLCHAIN}
 fi`;
 }
 

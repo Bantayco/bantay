@@ -51,6 +51,8 @@ jobs:
         run: |
           if [ ! -x "$HOME/.elan/toolchains/$LEAN_TOOLCHAIN_DIR/bin/lake" ]; then
             curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --no-modify-path --default-toolchain "$LEAN_TOOLCHAIN"
+            # elan-init leaves the download to first use; install it now.
+            "$HOME/.elan/bin/elan" toolchain install "$LEAN_TOOLCHAIN"
           fi
 
       - name: Statechart and CI tests with Lean

@@ -269,6 +269,7 @@ describe("Lean setup for prover: lean invariants", () => {
     await writeFile(join(dir, "bantay.aide"), LEAN_AIDE);
     const gh = await runCi(dir, { provider: "github-actions", force: true });
     expect(gh.content).toContain(`--default-toolchain ${LEAN_TOOLCHAIN}`);
+    expect(gh.content).toContain(`"$HOME/.elan/bin/elan" toolchain install ${LEAN_TOOLCHAIN}`);
     expect(gh.content).toContain("actions/cache@v4");
     expect(gh.content).toContain("key: lean-${{ runner.os }}-");
     expect(gh.content.indexOf("Install Lean")).toBeLessThan(gh.content.indexOf("Run Bantay check"));
@@ -277,7 +278,7 @@ describe("Lean setup for prover: lean invariants", () => {
 
     const gl = await runCi(dir, { provider: "gitlab", force: true });
     const job = (yaml.load(gl.content) as { bantay: Record<string, unknown> }).bantay;
-    expect(JSON.stringify(job.before_script)).toContain(LEAN_TOOLCHAIN);
+    expect(JSON.stringify(job.before_script)).toContain(`toolchain install ${LEAN_TOOLCHAIN}`);
     expect(job.after_script).toBeDefined();
 
     const generic = await runCi(dir, { provider: "generic" });
