@@ -732,3 +732,55 @@ describe("Lean runner against real lake", () => {
     120_000
   );
 });
+
+describe("review fixes", () => {
+  test("module names never collide, even ignoring case", async () => {
+    const { leanModuleName } = await import("../src/statechart/lean");
+    expect(leanModuleName("inv_send_approval")).toBe("inv_send_approval");
+    const names = ["inv_send-approval", "inv_send_approval", "inv_Send_approval", "inv_send.approval"].map(leanModuleName);
+    expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(names.length);
+    for (const n of names) expect(n).toMatch(/^[a-z][a-z0-9_]*$/);
+
+    const chart = chartOf(await exampleEntities());
+    const spec = { chart: chart.id, rule: "all_reachable" as const };
+    const p = await buildLeanProject([chart], [
+      { invId: "inv_send-approval", spec, statement: "a" },
+      { invId: "inv_send_approval", spec, statement: "b" },
+    ]);
+    const a = p.modules.get("inv_send-approval")!;
+    const b = p.modules.get("inv_send_approval")!;
+    expect(a).not.toBe(b);
+    expect(p.files.filter((f) => f.path === a || f.path === b).length).toBe(2);
+  });
+
+  test("warnings and info lines are not errors, in either format", () => {
+    const out = [
+      "BantayCharts/c/inv_a.lean:12:4: warning: unused variable",
+      "warning: ././BantayCharts/c/inv_b.lean:3:1: unused variable",
+      "BantayCharts/c/inv_c.lean:1:0: info: note",
+      "BantayCharts/c/inv_d.lean:7:2: error: type mismatch",
+    ].join("\n");
+    const m = errorsByModule(out, "/root");
+    expect([...m.keys()]).toEqual(["BantayCharts/c/inv_d.lean"]);
+  });
+
+  test("findLake falls back to the newest toolchain by version number", async () => {
+    const home = await mkdtemp(join(tmpdir(), "bantay-elan-"));
+    const saved = { lake: process.env.BANTAY_LAKE, elan: process.env.ELAN_HOME };
+    delete process.env.BANTAY_LAKE;
+    process.env.ELAN_HOME = home;
+    try {
+      for (const t of ["leanprover--lean4---v4.9.0", "leanprover--lean4---v4.36.0", "leanprover--lean4---nightly"]) {
+        await Bun.write(join(home, "toolchains", t, "bin", "lake"), "#!/bin/sh\n");
+      }
+      await Bun.write(join(home, "settings.toml"), 'default_toolchain = "stable"\n');
+      expect(findLake()).toBe(join(home, "toolchains", "leanprover--lean4---v4.36.0", "bin", "lake"));
+    } finally {
+      if (saved.lake === undefined) delete process.env.BANTAY_LAKE;
+      else process.env.BANTAY_LAKE = saved.lake;
+      if (saved.elan === undefined) delete process.env.ELAN_HOME;
+      else process.env.ELAN_HOME = saved.elan;
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+});

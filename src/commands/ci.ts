@@ -36,7 +36,8 @@ async function fileExists(path: string): Promise<boolean> {
  */
 export const LEAN_TOOLCHAIN = "leanprover/lean4:v4.36.0";
 const LEAN_TOOLCHAIN_DIR = LEAN_TOOLCHAIN.replace(/\//g, "--").replace(/:/g, "---");
-const ELAN_INIT = "https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh";
+// elan's installer, pinned to a release so an upstream change cannot change CI.
+const ELAN_INIT = "https://raw.githubusercontent.com/leanprover/elan/v4.4.0/elan-init.sh";
 
 /** True when any inv_ in the project's aide asks for a Lean proof. */
 export async function usesLeanProver(projectPath: string): Promise<boolean> {

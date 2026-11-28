@@ -17,6 +17,7 @@
 
 // Bundled as text so `bun build` output carries it.
 import graphLean from "../templates/lean/Graph.lean" with { type: "text" };
+import { createHash } from "crypto";
 import type { Statechart } from "./model";
 import {
   checkPrecedence,
@@ -40,10 +41,17 @@ export function leanIdent(id: string): string {
   return `«${id.replace(/[«»\n\r]/g, "_")}»`;
 }
 
-/** A Lean module/file name component for an aide id. */
+/**
+ * A Lean module/file name component for an aide id. Ids made only of
+ * lowercase letters, digits and _ are used as they are; any other id gets
+ * a hash of the raw id appended, so two ids never share a file, even on a
+ * case-insensitive filesystem ("inv_a-b" vs "inv_a_b", "inv_A" vs "inv_a").
+ */
 export function leanModuleName(id: string): string {
-  const s = id.replace(/[^A-Za-z0-9_]/g, "_");
-  return /^[A-Za-z]/.test(s) ? s : `m_${s}`;
+  if (/^[a-z][a-z0-9_]*$/.test(id)) return id;
+  const s = id.replace(/[^A-Za-z0-9_]/g, "_").toLowerCase();
+  const hash = createHash("sha256").update(id).digest("hex").slice(0, 8);
+  return `${/^[a-z]/.test(s) ? s : `m_${s}`}_${hash}`;
 }
 
 function leanComment(text: string): string {

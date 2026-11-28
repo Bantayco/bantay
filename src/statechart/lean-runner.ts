@@ -85,8 +85,18 @@ function installedToolchainLake(home: string): string | null {
   } catch {
     // no settings: fall through
   }
-  names.sort();
+  names.sort(compareToolchains);
   return join(dir, names[names.length - 1]!, "bin", "lake");
+}
+
+/** Order toolchain dirs by version number (v4.9.0 before v4.36.0); unversioned names first. */
+function compareToolchains(a: string, b: string): number {
+  const version = (n: string) => n.match(/v(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
+  const va = version(a);
+  const vb = version(b);
+  if (!va || !vb) return va ? 1 : vb ? -1 : a.localeCompare(b);
+  for (let i = 0; i < 3; i++) if (va[i] !== vb[i]) return va[i]! - vb[i]!;
+  return a.localeCompare(b);
 }
 
 /** elan's proxies read lean-toolchain files and download what they name. */
@@ -175,12 +185,18 @@ export function errorsByModule(output: string, root: string): Map<string, string
     byModule.set(path, list);
   };
   // "error: <file>.lean:<line>:<col>: <message>" (and the older "<file>:l:c: error: <message>")
-  const re = /^(?:error: )?(\S+?\.lean):(\d+):(\d+):\s*(?:error:\s*)?(.*)$/gm;
-  for (const m of output.matchAll(re)) {
-    let p = m[1]!;
-    if (p.startsWith(root)) p = relative(root, p);
-    p = p.replace(/^(\.\/)+/, "");
-    add(p, `line ${m[2]}: ${m[4]}`);
+  // Only errors: warning: and info: lines (in either format) are not failures.
+  const formats = [
+    /^error: (\S+?\.lean):(\d+):(\d+):\s*(.*)$/gm,
+    /^(\S+?\.lean):(\d+):(\d+):\s*error:\s*(.*)$/gm,
+  ];
+  for (const re of formats) {
+    for (const m of output.matchAll(re)) {
+      let p = m[1]!;
+      if (p.startsWith(root)) p = relative(root, p);
+      p = p.replace(/^(\.\/)+/, "");
+      add(p, `line ${m[2]}: ${m[4]}`);
+    }
   }
   // Targets Lake lists as failed: "- BantayCharts.chart.inv"
   const failed = output.split(FAILED_TARGETS)[1] || "";

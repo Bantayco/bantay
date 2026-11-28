@@ -238,6 +238,8 @@ describe("Lean setup for prover: lean invariants", () => {
     expect(gh.content).toContain(`--default-toolchain ${LEAN_TOOLCHAIN}`);
     expect(gh.content).toContain(`"$HOME/.elan/bin/elan" toolchain install ${LEAN_TOOLCHAIN}`);
     expect(gh.content).toContain("actions/cache@v4");
+    expect(gh.content).toContain("leanprover/elan/v");
+    expect(gh.content).not.toContain("elan/master");
     expect(gh.content).toContain("key: lean-${{ runner.os }}-");
     expect(gh.content.indexOf("Install Lean")).toBeLessThan(gh.content.indexOf("Run Bantay check"));
     const parsed = yaml.load(gh.content) as { jobs: { "bantay-check": { steps: Array<{ name?: string }> } } };
