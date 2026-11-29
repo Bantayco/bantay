@@ -822,6 +822,69 @@ relationships: []
       const htmlExists = await Bun.file(join(testDir, "docs", "map.html")).exists();
       expect(htmlExists).toBe(true);
     });
+
+    test("--output accepts an absolute path outside the project", async () => {
+      const aideContent = `
+entities:
+  my_project:
+    display: page
+    props:
+      title: My Project
+  cujs:
+    display: table
+    parent: my_project
+    props:
+      title: Critical User Journeys
+  cuj_test:
+    parent: cujs
+    props:
+      feature: Test
+      tier: primary
+      area: test
+relationships: []
+`;
+      await writeFile(join(testDir, "test.aide"), aideContent);
+      const outsideDir = await mkdtemp(join(tmpdir(), "bantay-visualize-out-"));
+
+      try {
+        const outputPath = join(outsideDir, "map.html");
+        const { exitCode, stderr } = await runBantay(["visualize", "--output", outputPath], testDir);
+
+        expect(exitCode).toBe(0);
+        expect(stderr).toContain(`Generated visualizer: ${outputPath}`);
+        expect(await Bun.file(outputPath).exists()).toBe(true);
+      } finally {
+        await rm(outsideDir, { recursive: true, force: true });
+      }
+    });
+
+    test("--output creates missing parent directories", async () => {
+      const aideContent = `
+entities:
+  my_project:
+    display: page
+    props:
+      title: My Project
+  cujs:
+    display: table
+    parent: my_project
+    props:
+      title: Critical User Journeys
+  cuj_test:
+    parent: cujs
+    props:
+      feature: Test
+      tier: primary
+      area: test
+relationships: []
+`;
+      await writeFile(join(testDir, "test.aide"), aideContent);
+
+      const { exitCode } = await runBantay(["visualize", "--output", "out/nested/map.html"], testDir);
+
+      expect(exitCode).toBe(0);
+      expect(await Bun.file(join(testDir, "out", "nested", "map.html")).exists()).toBe(true);
+    });
   });
 
   describe("Component wireframes", () => {

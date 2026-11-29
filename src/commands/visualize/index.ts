@@ -2,8 +2,8 @@
  * Visualizer command - generates interactive HTML visualization of aide files
  */
 
-import { join } from "path";
-import { readFile, writeFile } from "fs/promises";
+import { dirname, resolve } from "path";
+import { mkdir, readFile, writeFile } from "fs/promises";
 import * as yaml from "js-yaml";
 import { resolveAidePath } from "@bantay/aide/node";
 import { extractDesignTokens } from "../../export/css";
@@ -87,11 +87,10 @@ export async function runVisualize(
     screenStates
   );
 
-  // Write output
-  const outputPath = options.output
-    ? join(projectPath, options.output)
-    : join(projectPath, "visualizer.html");
+  // Write output (absolute --output paths are used as-is; relative ones resolve against the project)
+  const outputPath = resolve(projectPath, options.output ?? "visualizer.html");
 
+  await mkdir(dirname(outputPath), { recursive: true });
   await writeFile(outputPath, html);
 
   return {
