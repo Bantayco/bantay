@@ -173,6 +173,11 @@ body { font-family: var(--sans); background: var(--bg); color: var(--fg); }
 .graph-node.highlighted { box-shadow:0 0 0 3px var(--accent), 0 6px 24px rgba(0,0,0,0.18); z-index:15; opacity:1; }
 .graph-node.edge-hover { box-shadow:0 0 0 3px #fff, 0 6px 24px rgba(0,0,0,0.25); z-index:16; }
 .edge-line.edge-hover, .edge-line.arrow-highlighted.edge-hover { stroke:#fff !important; stroke-width:3.5 !important; filter:drop-shadow(0 0 4px rgba(255,255,255,0.5)); }
+.graph-group { position:absolute; border:1.5px dashed var(--bd); border-radius:14px; background:color-mix(in srgb, var(--fg) 3%, transparent); z-index:1; pointer-events:none; transition:opacity 0.2s; }
+.graph-group[data-depth="1"] { z-index:2; background:color-mix(in srgb, var(--fg) 5%, transparent); }
+.graph-group .g-tag { position:absolute; top:12px; left:16px; font-family:var(--mono, monospace); font-size:11px; color:var(--hint); }
+.graph-group.dimmed { opacity:0.25; }
+.graph-group.highlighted { border-color:var(--accent); }
 .graph-node.dragging { z-index:20; cursor:grabbing; box-shadow:0 6px 24px rgba(0,0,0,0.18); transition:none; }
 @media(prefers-color-scheme:dark){ .graph-node { box-shadow:0 2px 12px rgba(0,0,0,0.5); } }
 

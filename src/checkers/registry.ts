@@ -5,6 +5,7 @@ import { schemaChecker } from "./schema";
 import { loggingChecker } from "./logging";
 import { wireframeExistsChecker, wireframeStructuralChecker } from "./wireframe-exists";
 import { m3ComponentTypesChecker } from "./m3-component-types";
+import { statechartChecker, statechartStructuralChecker } from "./statechart";
 
 const checkers: Map<string, Checker> = new Map();
 const structuralCheckers: StructuralChecker[] = [];
@@ -75,6 +76,8 @@ registerChecker(schemaChecker);
 registerChecker(loggingChecker);
 registerChecker(wireframeExistsChecker);
 registerChecker(m3ComponentTypesChecker);
+registerChecker(statechartChecker);
 
 // Register structural checkers
 registerStructuralChecker(wireframeStructuralChecker);
+registerStructuralChecker(statechartStructuralChecker);

@@ -60,6 +60,12 @@ export interface Scenario {
   then: string;
   screen?: string;
   path?: string;
+  /** Event sequence, for scenarios written against a chart_ statechart. */
+  events?: string;
+  /** Leaf-level moves the chart takes for `events` (derived, never written by hand). */
+  steps?: Array<{ event: string; tr: string; from: string; to: string }>;
+  /** Why `events` could not be played on the chart, if it could not. */
+  chartError?: string;
   invariants: string[];
   componentStates: Record<string, string>;
 }
@@ -68,6 +74,10 @@ export interface ScreenState {
   id: string;
   screen: string;
   componentStates: Record<string, string>;
+  /** Enclosing state, when this state is nested inside a compound state. */
+  parent?: string;
+  /** Statechart kind, for states that belong to a chart_. */
+  kind?: "atomic" | "compound" | "final";
 }
 
 export interface GraphTransition {

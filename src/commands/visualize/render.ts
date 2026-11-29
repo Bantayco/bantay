@@ -11,7 +11,7 @@ import type {
   CujGraphData,
   Component,
 } from "./types";
-import { computeDAGLayout } from "./layout";
+import { computeGraphLayout, type GraphLayout } from "./layout";
 
 // M3 component types that float (absolute positioned)
 const FLOATING_TYPES = new Set(["fab", "fab-extended"]);
@@ -209,9 +209,11 @@ export function buildStateHtmlMap(
  */
 export function computeCujGraphs(
   cujs: CUJ[],
-  transitions: GraphTransition[]
+  transitions: GraphTransition[],
+  screenStates: ScreenState[] = []
 ): CujGraphData[] {
   const cujGraphs: CujGraphData[] = [];
+  const parentOf = new Map(screenStates.map((s) => [s.id, s.parent]));
 
   for (const cuj of cujs) {
     const stateIds = new Set<string>();
@@ -229,6 +231,20 @@ export function computeCujGraphs(
           }
         }
       }
+      // A chart scenario also visits the leaf states its events land in.
+      for (const step of scenario.steps || []) {
+        stateIds.add(step.from);
+        stateIds.add(step.to);
+      }
+    }
+
+    // Draw compound states around the states inside them.
+    for (const id of Array.from(stateIds)) {
+      let p = parentOf.get(id);
+      while (p) {
+        stateIds.add(p);
+        p = parentOf.get(p);
+      }
     }
 
     if (stateIds.size > 0) {
@@ -237,6 +253,76 @@ export function computeCujGraphs(
   }
 
   return cujGraphs;
+}
+
+export interface MapLayouts {
+  /** One layout per CUJ map, when the aide has scenario paths. */
+  cuj: Map<string, GraphLayout>;
+  /** Layout of every state, used when no CUJ has a path. */
+  all?: GraphLayout;
+}
+
+/**
+ * Lay out every map the visualizer shows. Runs once, at generation time.
+ */
+export async function computeMapLayouts(
+  hasGraphEntities: boolean,
+  cujGraphs: CujGraphData[],
+  screenStates: ScreenState[],
+  transitions: GraphTransition[]
+): Promise<MapLayouts> {
+  const layouts: MapLayouts = { cuj: new Map() };
+  if (!hasGraphEntities) return layouts;
+  if (cujGraphs.length > 0) {
+    for (const g of cujGraphs) {
+      const states = screenStates.filter(s => g.stateIds.has(s.id));
+      const trs = transitions.filter(t => g.transitionIds.has(t.id));
+      layouts.cuj.set(g.cujId, await computeGraphLayout(states, trs));
+    }
+  } else if (screenStates.length > 0) {
+    layouts.all = await computeGraphLayout(screenStates, transitions);
+  }
+  return layouts;
+}
+
+/**
+ * Render a compound state: a labelled box drawn behind the states inside it.
+ */
+export function renderStateGroup(
+  state: ScreenState,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  depth: number
+): string {
+  return `
+    <div class="graph-group" id="graph-node-${state.id}" data-depth="${depth}" style="left:${x}px;top:${y}px;width:${width}px;height:${height}px;">
+      <div class="g-tag">${state.id}</div>
+    </div>`;
+}
+
+function renderLaidOutStates(
+  states: ScreenState[],
+  layout: GraphLayout | undefined,
+  screens: Screen[],
+  stateHtmlMap: Record<string, string>,
+  stateNavMap: Record<string, string>
+): string {
+  const groups: string[] = [];
+  const nodes: string[] = [];
+  states.forEach((state, i) => {
+    const pos = layout?.nodes.get(state.id);
+    if (pos?.isGroup) {
+      groups.push(renderStateGroup(state, pos.x, pos.y, pos.width, pos.height, pos.depth));
+      return;
+    }
+    const x = pos ? pos.x : 80 + i * 300;
+    const y = pos ? pos.y : 80;
+    nodes.push(renderStateNode(state, x, y, screens, stateHtmlMap, stateNavMap));
+  });
+  // Groups first so the cards sit on top of them.
+  return [...groups, ...nodes].join("\n");
 }
 
 /**
@@ -273,7 +359,8 @@ export function generateMapScreenHtml(
   transitions: GraphTransition[],
   screens: Screen[],
   stateHtmlMap: Record<string, string>,
-  stateNavMap: Record<string, string>
+  stateNavMap: Record<string, string>,
+  layouts: MapLayouts = { cuj: new Map() }
 ): string {
   // Known container entity IDs that should not be rendered as screen cards
   const containerEntityIds = new Set([
@@ -295,13 +382,13 @@ export function generateMapScreenHtml(
 
     for (const cujGraph of cujGraphs) {
       const cujStates = screenStates.filter(s => cujGraph.stateIds.has(s.id));
-      const cujTransitions = transitions.filter(t => cujGraph.transitionIds.has(t.id));
-      const positions = computeDAGLayout(cujStates, cujTransitions);
-
-      const nodesHtml = cujStates.map(state => {
-        const pos = positions.get(state.id) || { x: 80, y: 80 };
-        return renderStateNode(state, pos.x, pos.y, filteredScreens, stateHtmlMap, stateNavMap);
-      }).join("\n");
+      const nodesHtml = renderLaidOutStates(
+        cujStates,
+        layouts.cuj.get(cujGraph.cujId),
+        filteredScreens,
+        stateHtmlMap,
+        stateNavMap
+      );
 
       cujMapsHtml.push(`
         <div class="cuj-map" id="cuj-map-${cujGraph.cujId}" style="display:none;">
@@ -312,13 +399,7 @@ export function generateMapScreenHtml(
 
     return cujMapsHtml.join("\n");
   } else if (screenStates.length > 0) {
-    const positions = computeDAGLayout(screenStates, transitions);
-    return screenStates
-      .map((state) => {
-        const pos = positions.get(state.id) || { x: 80, y: 80 };
-        return renderStateNode(state, pos.x, pos.y, filteredScreens, stateHtmlMap, stateNavMap);
-      })
-      .join("\n");
+    return renderLaidOutStates(screenStates, layouts.all, filteredScreens, stateHtmlMap, stateNavMap);
   } else {
     return filteredScreens
       .map((screen, i) => {

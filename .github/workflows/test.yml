@@ -1,0 +1,65 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+
+      - run: bun install --frozen-lockfile
+
+      - run: bun test
+
+      # Bantay checks itself.
+      - run: bun src/cli.ts check
+
+  # The Lean tier's tests skip without lake; this job installs it so they
+  # run, and fails if any of them still skips.
+  lean:
+    runs-on: ubuntu-latest
+    env:
+      LEAN_TOOLCHAIN: leanprover/lean4:v4.36.0
+      LEAN_TOOLCHAIN_DIR: leanprover--lean4---v4.36.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+
+      - run: bun install --frozen-lockfile
+
+      - name: Cache Lean toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: lean-${{ runner.os }}-${{ env.LEAN_TOOLCHAIN_DIR }}
+
+      - name: Install Lean
+        run: |
+          if [ ! -x "$HOME/.elan/toolchains/$LEAN_TOOLCHAIN_DIR/bin/lake" ]; then
+            curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.4.0/elan-init.sh | sh -s -- -y --no-modify-path --default-toolchain "$LEAN_TOOLCHAIN"
+            # elan-init leaves the download to first use; install it now.
+            "$HOME/.elan/bin/elan" toolchain install "$LEAN_TOOLCHAIN"
+          fi
+
+      - name: Statechart and CI tests with Lean
+        shell: bash
+        run: |
+          bun test tests/statechart.test.ts tests/ci-command.test.ts 2>&1 | tee lean-tests.txt
+          if grep -qE '^ *[1-9][0-9]* skip' lean-tests.txt; then
+            echo "Lean tests were skipped: lake was not found"
+            exit 1
+          fi

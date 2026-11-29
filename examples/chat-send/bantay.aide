@@ -1,0 +1,247 @@
+# Example: sending a message from a chat app where an AI drafts replies.
+# The person must approve a draft before it is sent. The chart below is the
+# source of truth; scenarios list events and Bantay works out their paths.
+entities:
+  chat_send:
+    display: page
+    props:
+      title: Chat send flow
+      description: An agent drafts a reply, the person approves or edits it, then it is sent.
+
+  # ── Screens and components ────────────────────────────────────────
+  screen_channel:
+    props:
+      name: Channel
+      components: comp_thread, comp_composer
+  screen_review:
+    props:
+      name: Review draft
+      components: comp_thread, comp_draft_card
+  comp_thread:
+    props:
+      name: Thread
+      description: Messages in the channel
+  comp_composer:
+    props:
+      name: Composer
+      description: Text box and send button
+  comp_draft_card:
+    props:
+      name: Draft card
+      description: The agent's draft with Approve, Edit and Decline
+
+  # ── The statechart ────────────────────────────────────────────────
+  chart_chat_send:
+    parent: chat_send
+    props:
+      name: Send a message
+      initial: st_channel
+
+  st_channel:
+    parent: chart_chat_send
+    props:
+      initial: st_idle
+  st_idle:
+    parent: st_channel
+    props:
+      screen: screen_channel
+      comp_composer: empty
+  st_drafting:
+    parent: st_channel
+    props:
+      screen: screen_channel
+      comp_composer: typing
+
+  st_agent:
+    parent: chart_chat_send
+    props:
+      initial: st_working
+  st_working:
+    parent: st_agent
+    props:
+      screen: screen_review
+      comp_draft_card: working
+  st_needs_you:
+    parent: st_agent
+    props:
+      screen: screen_review
+      comp_draft_card: ready
+  st_editing:
+    parent: st_agent
+    props:
+      screen: screen_review
+      comp_draft_card: editing
+  st_sending:
+    parent: st_agent
+    props:
+      screen: screen_review
+      comp_draft_card: sending
+
+  st_failed:
+    parent: chart_chat_send
+    props:
+      screen: screen_review
+      comp_draft_card: failed
+  st_sent:
+    parent: chart_chat_send
+    props:
+      type: final
+      screen: screen_channel
+      comp_composer: empty
+  st_declined:
+    parent: chart_chat_send
+    props:
+      type: final
+      screen: screen_channel
+      comp_composer: empty
+
+  tr_type:
+    parent: chart_chat_send
+    props: { from: st_idle, to: st_drafting, event: TYPE, trigger: "[data-trigger=composer]" }
+  tr_clear:
+    parent: chart_chat_send
+    props: { from: st_drafting, to: st_idle, event: CLEAR }
+  tr_submit:
+    parent: chart_chat_send
+    props: { from: st_drafting, to: st_agent, event: SUBMIT, guard: has_text }
+  tr_submit_empty:
+    parent: chart_chat_send
+    props: { from: st_drafting, event: SUBMIT, guard: "!has_text", action: "SUBMIT (empty: nothing happens)" }
+  tr_draft_ready:
+    parent: chart_chat_send
+    props: { from: st_working, to: st_needs_you, event: DRAFT_READY }
+  tr_approve:
+    parent: chart_chat_send
+    props: { from: st_needs_you, to: st_sending, event: APPROVE, effect: approve }
+  tr_edit:
+    parent: chart_chat_send
+    props: { from: st_needs_you, to: st_editing, event: EDIT }
+  tr_save:
+    parent: chart_chat_send
+    props: { from: st_editing, to: st_needs_you, event: SAVE }
+  tr_decline:
+    parent: chart_chat_send
+    props: { from: st_needs_you, to: st_declined, event: DECLINE }
+  tr_delivered:
+    parent: chart_chat_send
+    props: { from: st_sending, to: st_sent, event: DELIVERED, effect: send }
+  tr_fail:
+    parent: chart_chat_send
+    props: { from: st_sending, to: st_failed, event: FAIL }
+  tr_retry:
+    parent: chart_chat_send
+    props: { from: st_failed, to: st_sending, event: RETRY }
+  tr_give_up:
+    parent: chart_chat_send
+    props: { from: st_failed, to: st_channel, event: GIVE_UP }
+  tr_cancel:
+    parent: chart_chat_send
+    props: { from: st_agent, to: st_channel, event: CANCEL }
+
+  # ── Journeys: events only, paths are worked out from the chart ──────
+  cujs:
+    parent: chat_send
+    props:
+      title: Critical User Journeys
+  cuj_send:
+    parent: cujs
+    props:
+      feature: Person sends a reply the agent drafted
+      tier: primary
+      area: send
+  sc_send_approved:
+    parent: cuj_send
+    props:
+      name: Approve and send
+      given: The person is in a channel
+      when: They type, submit, and approve the agent's draft
+      then: The message is sent
+      events: TYPE, SUBMIT [has_text], DRAFT_READY, APPROVE, DELIVERED
+  sc_send_edited:
+    parent: cuj_send
+    props:
+      name: Edit, then approve
+      given: The agent's draft is ready
+      when: The person edits it, saves, and approves
+      then: The edited message is sent
+      events: TYPE, SUBMIT [has_text], DRAFT_READY, EDIT, SAVE, APPROVE, DELIVERED
+  sc_send_retry:
+    parent: cuj_send
+    props:
+      name: Send fails, then retries
+      given: The person approved a draft
+      when: Sending fails and they retry
+      then: The message is sent without asking again
+      events: TYPE, SUBMIT [has_text], DRAFT_READY, APPROVE, FAIL, RETRY, DELIVERED
+  cuj_hold_back:
+    parent: cujs
+    props:
+      feature: Nothing is sent without the person
+      tier: primary
+      area: send
+  sc_decline:
+    parent: cuj_hold_back
+    props:
+      name: Decline the draft
+      given: The agent's draft is ready
+      when: The person declines it
+      then: Nothing is sent
+      events: TYPE, SUBMIT [has_text], DRAFT_READY, DECLINE
+  sc_empty_submit:
+    parent: cuj_hold_back
+    props:
+      name: Submit an empty box
+      given: The composer is empty
+      when: The person presses submit
+      then: Nothing happens
+      events: TYPE, SUBMIT [!has_text]
+  sc_cancel:
+    parent: cuj_hold_back
+    props:
+      name: Cancel while the agent works
+      given: The agent is drafting
+      when: The person cancels
+      then: They are back in the channel and nothing is sent
+      events: TYPE, SUBMIT [has_text], CANCEL
+
+  # ── Invariants the chart must keep ─────────────────────────────────
+  invariants:
+    parent: chat_send
+    props:
+      title: Invariants
+  inv_send_needs_approval:
+    parent: invariants
+    props:
+      statement: A message is only sent after the person approves it
+      category: statechart
+      chart: chart_chat_send
+      rule: precedence
+      before: approve
+      after: send
+      prover: lean
+  inv_chat_all_reachable:
+    parent: invariants
+    props:
+      statement: Every state of the send flow can be reached
+      category: statechart
+      chart: chart_chat_send
+      rule: all_reachable
+      prover: lean
+  inv_chat_no_dead_ends:
+    parent: invariants
+    props:
+      statement: The person can always finish, by sending or declining
+      category: statechart
+      chart: chart_chat_send
+      rule: no_dead_ends
+      prover: lean
+  inv_chat_transitions_fire:
+    parent: invariants
+    props:
+      statement: Every transition in the send flow can actually happen
+      category: statechart
+      chart: chart_chat_send
+      rule: every_transition_fires
+      prover: lean
+
+relationships: []
