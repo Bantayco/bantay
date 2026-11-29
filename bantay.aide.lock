@@ -1,6 +1,6 @@
 # bantay.aide.lock
 # Auto-generated. Do not edit manually.
-# Generated: 2026-04-01T23:41:47.992Z
+# Generated: 2026-11-29T02:04:10.225Z
 
 entities:
   bantay_cli: 40c228db
@@ -12,9 +12,10 @@ entities:
   con_json_audit_output: 7286bda3 parent:constraints
   con_no_inline_shell: 0dce8b55 parent:constraints
   con_prompts_as_files: 6716a3a2 parent:constraints
+  con_runtime_dependencies: 0cd67e9a parent:constraints
   con_section_markers: 4886de9b parent:constraints
   con_stack_detection_plugins: 30c073fe parent:constraints
-  con_static_analysis_only: 5d63d448 parent:constraints
+  con_static_analysis_only: 0d4e5b6e parent:constraints
   con_three_tier_checkers: 0f14e65e parent:constraints
   con_visualize_mode_toggle: 77875365 parent:constraints
   constraints: 7fdc499f parent:bantay_cli
@@ -25,6 +26,7 @@ entities:
   cuj_derive_graph: 28edd46b parent:cujs
   cuj_export: 5c436567 parent:cujs
   cuj_export_css: 47884cc6 parent:cujs
+  cuj_formalize: 62c418e5 parent:cujs
   cuj_init: 770a755a parent:cujs
   cuj_journeys: 35eee5d7 parent:cujs
   cuj_orchestrate: 0f1088f0 parent:cujs
@@ -56,7 +58,7 @@ entities:
   inv_init_no_overwrite: 4363bad4 parent:invariants
   inv_m3_component_types: 7dc44d9f parent:invariants
   inv_no_clobber: 5bdcc536 parent:invariants
-  inv_no_code_execution: 298a7a56 parent:invariants
+  inv_no_code_execution: 3950cf04 parent:invariants
   inv_no_false_negatives: 37441005 parent:invariants
   inv_no_inline_shell: 261b8229 parent:invariants
   inv_no_network: 2ef2eec3 parent:invariants
@@ -89,7 +91,6 @@ entities:
   sc_ci_existing_workflow: 56614f81 parent:cuj_ci bh:1e208022
   sc_ci_generic: 41e9e290 parent:cuj_ci bh:7c0fca1f
   sc_ci_github: 01821dd6 parent:cuj_ci bh:64a0e1c3
-  sc_ci_gitlab: 7c40b2c0 parent:cuj_ci bh:413875e9
   sc_derive_diff: 7c457a80 parent:cuj_derive_graph bh:78ebe380
   sc_derive_idempotent: 65d008a9 parent:cuj_derive_graph bh:4e54cf3f
   sc_derive_preview: 24ca8c83 parent:cuj_derive_graph bh:6aa53212
@@ -104,6 +105,8 @@ entities:
   sc_export_cursor: 1768a732 parent:cuj_export bh:782e02e8
   sc_export_idempotent: 15a866e9 parent:cuj_export bh:3c8cb104
   sc_export_no_clobber: 59a23a2e parent:cuj_export bh:105a8885
+  sc_formalize_check: 2896b1d2 parent:cuj_formalize bh:04a6c716
+  sc_formalize_invariant: 14ceb9ab parent:cuj_formalize bh:6d2f57c1
   sc_graph_default_view: 797c2d8e parent:cuj_visualize_graph bh:00000f62
   sc_graph_edges_from_transitions: 66bbd91c parent:cuj_visualize_graph bh:4a1f8965
   sc_graph_highlight_scenario_path: 444c659e parent:cuj_visualize_graph bh:4dda892e
@@ -151,6 +154,7 @@ entities:
   sc_reverse_apply: 6bca022e parent:cuj_reverse bh:7db2a774
   sc_reverse_data_model: 56bd0598 parent:cuj_reverse bh:754af074
   sc_reverse_focus: 2ef37737 parent:cuj_reverse bh:14c31dc3
+  sc_reverse_formal_spec: 69f0edfa parent:cuj_reverse bh:384723c5
   sc_reverse_fresh: 775561fa parent:cuj_reverse bh:76ae926c
   sc_reverse_reconcile: 1b1ae140 parent:cuj_reverse bh:6879e296
   sc_sidebar_independent_scroll: 29c13123 parent:cuj_visualize_map bh:7efc19b6
@@ -254,3 +258,4 @@ relationships:
   - cuj_journeys:cuj_derive_graph:depends_on: 443dd564
   - cuj_visualize_graph:cuj_journeys:depends_on: 03aed10f
   - cuj_reverse:cuj_aide:depends_on: 4447bafa
+  - cuj_formalize:cuj_aide:depends_on: 63fbfff7
