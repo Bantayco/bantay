@@ -1,0 +1,1030 @@
+# Zach's personal agent: a local, dots-style agent on the M6 Mac mini.
+#
+# Built from two docs (Nov 27, 2026): "Build your own dots" (the agent plan)
+# and "Your own AI chat app: design" (the chat surface). Anything that is a
+# design choice of mine rather than something those docs say carries a
+# `choice:` prop saying so.
+#
+# Four statecharts:
+#   chart_task      one thread = one task: queue, turns, Jev, the approval gate
+#   chart_checkin   a channel's 30-minute heartbeat, quiet hours, 7 AM brief
+#   chart_schedule  a reminder, routine or watch
+#   chart_memory    one memory entry, from daily note to forgotten
+#
+# The screens are the chat app's, so the map shows what you see at each state.
+entities:
+  personal_agent:
+    display: page
+    props:
+      title: Personal agent
+      description: An always-on agent on your Mac mini that keeps tasks going in the background, checks in when something needs you, acts in your real accounts through your Brave, and never sends, buys, books or posts without your yes.
+      date: "2026-11-29"
+
+  # ── Parts ──────────────────────────────────────────────────────────
+  parts:
+    display: list
+    parent: personal_agent
+    props:
+      title: Parts
+      _pattern: flat_list
+  part_machine:
+    parent: parts
+    props:
+      name: Machine
+      text: The M6 Mac mini (32GB), running the agent as a background service under your user, kept up by launchd. gru stays the stable homelab.
+  part_model:
+    parent: parts
+    props:
+      name: Model
+      text: Kimi K3.1 Pro through Moonshot's API to start, behind one setting. Later Qwen3.6-35B-A3B on mlx-lm, with Qwen3.8-27B as the fallback for hard tool calls. One big model at a time on 32GB.
+  part_router:
+    parent: parts
+    props:
+      name: Router
+      text: Gemma 4 E4B, small enough to run every heartbeat. Decides whether a wake-up is worth the big model.
+  part_loop:
+    parent: parts
+    props:
+      name: Loop
+      text: Your own thin Python loop. Wakes on a schedule or on your message, asks the model what to do, calls tools over MCP, writes what it learned to files. Works one thread at a time and queues the rest.
+  part_queue:
+    parent: parts
+    props:
+      name: Queue
+      text: One SQLite task table on the mini, so tasks outlive restarts. One turn at a time, in this order — your messages, then waiting tasks, then scheduled runs. Each thread's position is published to the app.
+  part_jev:
+    parent: parts
+    props:
+      name: Jev, the decision layer
+      text: Sits between the model and the tools. The model proposes an action, and Jev checks it is one of the agent's sanctioned decisions, which could live as .aide files. Allowed reads run; allowed outbound actions go to the gate.
+  part_gate:
+    parent: parts
+    props:
+      name: Approval gate
+      text: Sending, buying, booking or posting is queued as an approval card in its thread and runs only after your signed yes. The local version of Muse's Sentinel.
+  part_mail:
+    parent: parts
+    props:
+      name: Mail and calendar tools
+      text: Fastmail mail over JMAP and calendar over CalDAV, as MCP servers. Read-only token for milestone 1.
+  part_browser:
+    parent: parts
+    props:
+      name: Browser tool
+      text: Playwright's MCP in --extension mode, driving the Brave you already have open on the mini, with your real sign-ins, in tabs you can watch. The model sees neutral tools (open page, click, read page), so Firefox later is a config change. Not yet checked in Brave.
+  part_memory:
+    parent: parts
+    props:
+      name: Memory
+      text: One file per subject (people, projects, rules you've given) plus dated daily notes, in markdown or .aide, searched with SQLite full-text and embeddings. A global "you" memory sits above each channel's own. You can open, fix or delete any of it.
+  part_hub:
+    parent: parts
+    props:
+      name: Hub
+      text: A small Python hub (FastAPI, WebSockets, SQLite) with an append-only event log of AG-UI events in your own envelope. The apps and the loop are both its clients. Each thread is written to its thread.aide.
+  part_chat:
+    parent: parts
+    props:
+      name: Chat app
+      text: Your own Slack-shaped app. Groups are sidebar sections of channels; each channel has its own memory and check-ins; each thread is one task with a live status, its steps, approval cards and files. Stock Mattermost stands in for milestone 1. Single user.
+  part_log:
+    parent: parts
+    props:
+      name: Trace log
+      text: Every turn logged from day one (prompt, tool calls, result, your reaction), as the later fine-tuning set.
+
+  # ── Screens and components (from the chat app design) ──────────────
+  screen_thread:
+    props:
+      name: Thread
+      description: A task page — the conversation with its status, steps, approval and question cards
+      components: comp_status_chip, comp_step_log, comp_approval_card, comp_question_card
+  screen_channel:
+    props:
+      name: Channel
+      description: A channel's thread list, with check-in posts from the agent
+      components: comp_checkin_post
+  screen_schedules:
+    props:
+      name: Reminders, routines and watches
+      description: Where you set and see scheduled tasks
+      components: comp_schedule_row
+  screen_memory:
+    props:
+      name: Memory tab
+      description: A channel's memory entries, editable and deletable
+      components: comp_memory_entry
+  comp_status_chip:
+    props:
+      name: Status chip
+      description: A thread's live status — queued, working, needs you, waiting, done, failed, cancelled
+  comp_step_log:
+    props:
+      name: Step log
+      description: The agent's steps, one collapsed line each
+  comp_approval_card:
+    props:
+      name: Approval card
+      description: The exact action, a preview and expiry, with Approve, Edit and Deny
+  comp_question_card:
+    props:
+      name: Question card
+      description: A question only you can answer
+  comp_checkin_post:
+    props:
+      name: Check-in post
+      description: The agent's post in a channel when something needs you, or the morning brief
+  comp_schedule_row:
+    props:
+      name: Schedule row
+      description: One reminder, routine or watch with its schedule and prompt
+  comp_memory_entry:
+    props:
+      name: Memory entry
+      description: A fact, rule or open loop, with its source and date
+
+  # ── chart_task: one thread, one task ───────────────────────────────
+  chart_task:
+    parent: personal_agent
+    props:
+      name: A task (one thread)
+      initial: st_open
+
+  st_open:
+    parent: chart_task
+    props:
+      name: Open
+      initial: st_queued
+  st_queued:
+    parent: st_open
+    props:
+      name: Queued
+      screen: screen_thread
+      comp_status_chip: queued
+  st_working:
+    parent: st_open
+    props:
+      name: Working
+      initial: st_planning
+  st_planning:
+    parent: st_working
+    props:
+      name: Planning
+      description: The model reads the task's notes and memory and picks the next step
+      screen: screen_thread
+      comp_status_chip: working
+      comp_step_log: thinking
+  st_checking:
+    parent: st_working
+    props:
+      name: Jev checks the action
+      screen: screen_thread
+      comp_status_chip: working
+      comp_step_log: checking
+  st_acting:
+    parent: st_working
+    props:
+      name: Running a read
+      description: A tool that reaches no one runs — mail search, calendar, open or read a page, its own memory
+      screen: screen_thread
+      comp_status_chip: working
+      comp_step_log: running
+  st_executing:
+    parent: st_working
+    props:
+      name: Running your approved action
+      screen: screen_thread
+      comp_status_chip: working
+      comp_approval_card: running
+  st_needs_you:
+    parent: st_open
+    props:
+      name: Needs you
+      initial: st_approval
+  st_approval:
+    parent: st_needs_you
+    props:
+      name: Approval card waiting
+      screen: screen_thread
+      comp_status_chip: needs_you
+      comp_approval_card: ready
+  st_question:
+    parent: st_needs_you
+    props:
+      name: Question waiting
+      screen: screen_thread
+      comp_status_chip: needs_you
+      comp_question_card: asked
+  st_approved:
+    parent: st_open
+    props:
+      name: Queued with your yes
+      description: Back in the queue; resumes from the approved step
+      screen: screen_thread
+      comp_status_chip: queued
+      comp_approval_card: approved
+  st_waiting:
+    parent: st_open
+    props:
+      name: Waiting on someone
+      description: Waits on a reply, a tool or a timer, with its notes saved
+      screen: screen_thread
+      comp_status_chip: waiting
+  st_done:
+    parent: chart_task
+    props:
+      type: final
+      name: Done
+      screen: screen_thread
+      comp_status_chip: done
+  st_failed:
+    parent: chart_task
+    props:
+      type: final
+      name: Failed
+      screen: screen_thread
+      comp_status_chip: failed
+  st_cancelled:
+    parent: chart_task
+    props:
+      type: final
+      name: Cancelled
+      screen: screen_thread
+      comp_status_chip: cancelled
+
+  tr_task_start:
+    parent: chart_task
+    props: { from: st_queued, to: st_working, event: START, effect: load_notes }
+  tr_task_bump:
+    parent: chart_task
+    props: { from: st_queued, event: BUMP, effect: move_up, action: "BUMP (moves up the queue)" }
+  tr_task_propose:
+    parent: chart_task
+    props: { from: st_planning, to: st_checking, event: PROPOSE }
+  tr_task_allow_read:
+    parent: chart_task
+    props: { from: st_checking, to: st_acting, event: JEV_ALLOW, guard: "!outbound", effect: jev_allow }
+  tr_task_allow_outbound:
+    parent: chart_task
+    props: { from: st_checking, to: st_approval, event: JEV_ALLOW, guard: outbound, effect: "jev_allow, request_approval" }
+  tr_task_jev_deny:
+    parent: chart_task
+    props: { from: st_checking, to: st_planning, event: JEV_DENY, effect: log_denied }
+  tr_task_read_done:
+    parent: chart_task
+    props: { from: st_acting, to: st_planning, event: TOOL_DONE, effect: "read, log_step" }
+  tr_task_finish:
+    parent: chart_task
+    props: { from: st_planning, to: st_done, event: FINISH, effect: post_result }
+  tr_task_ask:
+    parent: chart_task
+    props: { from: st_planning, to: st_question, event: ASK, effect: "save_notes, post_question" }
+  tr_task_wait:
+    parent: chart_task
+    props: { from: st_planning, to: st_waiting, event: WAIT, effect: save_notes }
+  tr_task_yield:
+    parent: chart_task
+    props: { from: st_planning, to: st_queued, event: YIELD, effect: save_notes, action: "YIELD (turn ends, next task runs)" }
+  tr_task_woke:
+    parent: chart_task
+    props: { from: st_waiting, to: st_queued, event: WOKE }
+  tr_task_reply:
+    parent: chart_task
+    props: { from: st_question, to: st_queued, event: REPLY }
+  tr_task_approve:
+    parent: chart_task
+    props: { from: st_approval, to: st_approved, event: APPROVE, guard: signed, effect: approve }
+  tr_task_approve_unsigned:
+    parent: chart_task
+    props: { from: st_approval, event: APPROVE, guard: "!signed", action: "APPROVE (not signed by your device: ignored)" }
+  tr_task_edit:
+    parent: chart_task
+    props:
+      from: st_approval
+      to: st_checking
+      event: EDIT
+      effect: edit_action
+      choice: My choice — an edited action goes back through Jev before you're asked again
+  tr_task_deny:
+    parent: chart_task
+    props:
+      from: st_approval
+      to: st_queued
+      event: DENY
+      effect: drop_action
+      choice: My choice — a denied action is dropped and the task replans
+  tr_task_expire:
+    parent: chart_task
+    props:
+      from: st_approval
+      to: st_queued
+      event: EXPIRE
+      effect: drop_action
+      choice: My choice — an expired card counts as no, and the task replans
+  tr_task_send:
+    parent: chart_task
+    props: { from: st_approved, to: st_executing, event: SEND, effect: "outbound, send" }
+  tr_task_buy:
+    parent: chart_task
+    props: { from: st_approved, to: st_executing, event: BUY, effect: "outbound, buy" }
+  tr_task_book:
+    parent: chart_task
+    props: { from: st_approved, to: st_executing, event: BOOK, effect: "outbound, book" }
+  tr_task_post:
+    parent: chart_task
+    props: { from: st_approved, to: st_executing, event: POST, effect: "outbound, post" }
+  tr_task_action_done:
+    parent: chart_task
+    props: { from: st_executing, to: st_planning, event: ACTION_DONE, effect: log_step }
+  tr_task_action_failed:
+    parent: chart_task
+    props:
+      from: st_executing
+      to: st_planning
+      event: ACTION_FAILED
+      effect: log_failure
+      choice: My choice — a failed outbound action is not retried on the same yes; trying again goes back through Jev and you
+  tr_task_fail:
+    parent: chart_task
+    props: { from: st_working, to: st_failed, event: FAIL, effect: post_blocker }
+  tr_task_cancel:
+    parent: chart_task
+    props: { from: st_open, to: st_cancelled, event: CANCEL, effect: drop_action }
+
+  # ── chart_checkin: a channel's heartbeat, quiet hours and brief ────
+  chart_checkin:
+    parent: personal_agent
+    props:
+      name: Check-ins and the morning brief
+      initial: st_awake
+
+  st_awake:
+    parent: chart_checkin
+    props:
+      name: Check-in hours (9 AM to 10 PM)
+      initial: st_idle
+  st_idle:
+    parent: st_awake
+    props:
+      name: Idle
+      screen: screen_channel
+      comp_checkin_post: none
+  st_routing:
+    parent: st_awake
+    props:
+      name: Router decides
+      description: The small router decides whether this heartbeat is worth the big model
+      screen: screen_channel
+      comp_checkin_post: none
+  st_reviewing:
+    parent: st_awake
+    props:
+      name: Looking over mail, calendar and tasks
+      screen: screen_channel
+      comp_checkin_post: none
+  st_quiet:
+    parent: chart_checkin
+    props:
+      name: Quiet hours
+      initial: st_resting
+  st_resting:
+    parent: st_quiet
+    props:
+      name: Resting
+      screen: screen_channel
+      comp_checkin_post: held
+  st_reviewing_quiet:
+    parent: st_quiet
+    props:
+      name: Scheduled run, posts held
+      screen: screen_channel
+      comp_checkin_post: held
+  st_briefing:
+    parent: st_quiet
+    props:
+      name: Writing the 7 AM brief
+      screen: screen_channel
+      comp_checkin_post: brief
+
+  tr_ci_tick:
+    parent: chart_checkin
+    props: { from: st_idle, to: st_routing, event: TICK, effect: tick, action: "TICK (every 30 minutes)" }
+  tr_ci_worth_it:
+    parent: chart_checkin
+    props: { from: st_routing, to: st_reviewing, event: ROUTE, guard: worth_it, effect: "wake_model, read" }
+  tr_ci_not_worth_it:
+    parent: chart_checkin
+    props: { from: st_routing, to: st_idle, event: ROUTE, guard: "!worth_it", effect: stay_quiet }
+  tr_ci_post:
+    parent: chart_checkin
+    props: { from: st_reviewing, to: st_idle, event: REVIEWED, guard: needs_you, effect: post_checkin }
+  tr_ci_nothing:
+    parent: chart_checkin
+    props: { from: st_reviewing, to: st_idle, event: REVIEWED, guard: "!needs_you", effect: stay_quiet }
+  tr_ci_quiet_start:
+    parent: chart_checkin
+    props: { from: st_awake, to: st_quiet, event: QUIET_START, action: "QUIET_START (10 PM)" }
+  tr_ci_quiet_run:
+    parent: chart_checkin
+    props: { from: st_resting, to: st_reviewing_quiet, event: RUN, effect: read, action: "RUN (a scheduled run in quiet hours)" }
+  tr_ci_hold:
+    parent: chart_checkin
+    props: { from: st_reviewing_quiet, to: st_resting, event: REVIEWED, guard: needs_you, effect: hold_for_brief }
+  tr_ci_quiet_nothing:
+    parent: chart_checkin
+    props: { from: st_reviewing_quiet, to: st_resting, event: REVIEWED, guard: "!needs_you", effect: stay_quiet }
+  tr_ci_brief:
+    parent: chart_checkin
+    props: { from: st_resting, to: st_briefing, event: BRIEF, effect: read, action: "BRIEF (7 AM)" }
+  tr_ci_brief_posted:
+    parent: chart_checkin
+    props: { from: st_briefing, to: st_idle, event: POSTED, effect: "post_brief, post_held" }
+
+  # ── chart_schedule: a reminder, routine or watch ───────────────────
+  chart_schedule:
+    parent: personal_agent
+    props:
+      name: A reminder, routine or watch
+      initial: st_active
+
+  st_active:
+    parent: chart_schedule
+    props:
+      name: Active
+      initial: st_armed
+  st_armed:
+    parent: st_active
+    props:
+      name: Waiting for its time
+      screen: screen_schedules
+      comp_schedule_row: armed
+  st_sched_running:
+    parent: st_active
+    props:
+      name: Running
+      description: A fresh run from memory plus its prompt, as a task in the queue
+      screen: screen_schedules
+      comp_schedule_row: running
+  st_sched_finished:
+    parent: chart_schedule
+    props:
+      type: final
+      name: Finished
+      screen: screen_schedules
+      comp_schedule_row: finished
+  st_sched_cancelled:
+    parent: chart_schedule
+    props:
+      type: final
+      name: Cancelled
+      screen: screen_schedules
+      comp_schedule_row: cancelled
+
+  tr_sched_fire:
+    parent: chart_schedule
+    props: { from: st_armed, to: st_sched_running, event: FIRE, effect: start_fresh_run }
+  tr_sched_again:
+    parent: chart_schedule
+    props: { from: st_sched_running, to: st_armed, event: RAN, guard: repeats, action: "RAN (a routine, or a watch not met yet)" }
+  tr_sched_once:
+    parent: chart_schedule
+    props: { from: st_sched_running, to: st_sched_finished, event: RAN, guard: "!repeats", action: "RAN (a reminder fires once)" }
+  tr_sched_met:
+    parent: chart_schedule
+    props: { from: st_sched_running, to: st_sched_finished, event: CONDITION_MET, effect: post_result, action: "CONDITION_MET (a watch stops)" }
+  tr_sched_cancel:
+    parent: chart_schedule
+    props: { from: st_active, to: st_sched_cancelled, event: CANCEL }
+
+  # ── chart_memory: one memory entry ─────────────────────────────────
+  chart_memory:
+    parent: personal_agent
+    props:
+      name: A memory entry
+      initial: st_kept
+
+  st_kept:
+    parent: chart_memory
+    props:
+      name: Kept
+      initial: st_daily_note
+  st_daily_note:
+    parent: st_kept
+    props:
+      name: In a dated daily note
+      screen: screen_memory
+      comp_memory_entry: daily
+  st_fact:
+    parent: st_kept
+    props:
+      name: A fact, rule or open loop
+      screen: screen_memory
+      comp_memory_entry: fact
+  st_forgotten:
+    parent: chart_memory
+    props:
+      type: final
+      name: Forgotten
+      screen: screen_memory
+      comp_memory_entry: forgotten
+
+  tr_mem_condense:
+    parent: chart_memory
+    props: { from: st_daily_note, to: st_fact, event: CONDENSE, effect: reindex, action: "CONDENSE (nightly pass)" }
+  tr_mem_edit:
+    parent: chart_memory
+    props: { from: st_fact, event: EDIT, effect: reindex, action: "EDIT (you fix it)" }
+  tr_mem_forget:
+    parent: chart_memory
+    props: { from: st_kept, to: st_forgotten, event: FORGET, effect: "delete_file, reindex" }
+
+  # ── Journeys: events only, paths are worked out from the charts ─────
+  cujs:
+    parent: personal_agent
+    props:
+      title: Critical User Journeys
+  cuj_reads:
+    parent: cujs
+    props:
+      feature: The agent works a task that only reads
+      tier: primary
+      area: tasks
+  sc_read_and_answer:
+    parent: cuj_reads
+    props:
+      name: Read, then answer
+      chart: chart_task
+      given: You asked something in a thread
+      when: The agent searches your mail and Jev allows it
+      then: It answers in the thread
+      events: START, PROPOSE, JEV_ALLOW [!outbound], TOOL_DONE, FINISH
+  sc_jev_denies:
+    parent: cuj_reads
+    props:
+      name: Jev turns an action down
+      chart: chart_task
+      given: The model proposes an action outside its sanctioned decisions
+      when: Jev denies it
+      then: The model plans without it
+      events: START, PROPOSE, JEV_DENY, FINISH
+  cuj_outbound:
+    parent: cujs
+    props:
+      feature: Sending, buying, booking or posting waits for your yes
+      tier: primary
+      area: gate
+  sc_send_approved:
+    parent: cuj_outbound
+    props:
+      name: Approve a send
+      chart: chart_task
+      given: A reply is ready to go out from your Fastmail
+      when: Jev allows it and you approve the card
+      then: It sends, once
+      events: START, PROPOSE, JEV_ALLOW [outbound], APPROVE [signed], SEND, ACTION_DONE, FINISH
+  sc_buy_approved:
+    parent: cuj_outbound
+    props:
+      name: Approve a purchase
+      chart: chart_task
+      given: A checkout in your Brave is ready
+      when: You approve the card
+      then: It buys, once
+      events: START, PROPOSE, JEV_ALLOW [outbound], APPROVE [signed], BUY, ACTION_DONE, FINISH
+  sc_book_approved:
+    parent: cuj_outbound
+    props:
+      name: Approve a booking
+      chart: chart_task
+      given: A booking page in your Brave is filled in
+      when: You approve the card
+      then: It books, once
+      events: START, PROPOSE, JEV_ALLOW [outbound], APPROVE [signed], BOOK, ACTION_DONE, FINISH
+  sc_edit_then_post:
+    parent: cuj_outbound
+    props:
+      name: Edit, then approve a post
+      chart: chart_task
+      given: A post is waiting on its card
+      when: You edit it, Jev checks it again, and you approve
+      then: The edited post goes out
+      events: START, PROPOSE, JEV_ALLOW [outbound], EDIT, JEV_ALLOW [outbound], APPROVE [signed], POST, ACTION_DONE, FINISH
+  sc_unsigned_ignored:
+    parent: cuj_outbound
+    props:
+      name: An unsigned approval does nothing
+      chart: chart_task
+      given: A card is waiting
+      when: An approval arrives that your device didn't sign, then you deny
+      then: Nothing goes out
+      events: START, PROPOSE, JEV_ALLOW [outbound], APPROVE [!signed], DENY, START, FINISH
+  sc_card_expires:
+    parent: cuj_outbound
+    props:
+      name: The card expires
+      chart: chart_task
+      given: A card is waiting
+      when: You don't answer before it expires
+      then: Nothing goes out and the task replans
+      events: START, PROPOSE, JEV_ALLOW [outbound], EXPIRE, START, FINISH
+  sc_action_fails:
+    parent: cuj_outbound
+    props:
+      name: An approved send fails
+      chart: chart_task
+      given: You approved a send
+      when: Sending fails
+      then: The task reports it, and trying again needs a new yes
+      events: START, PROPOSE, JEV_ALLOW [outbound], APPROVE [signed], SEND, ACTION_FAILED, ASK
+  sc_unattended_outbound:
+    parent: cuj_outbound
+    props:
+      name: A scheduled run reaches a send
+      chart: chart_task
+      given: A routine runs with no one there
+      when: Its work needs to send something
+      then: The send becomes the task's question, and nothing goes out
+      events: START, PROPOSE, JEV_ALLOW [outbound]
+  cuj_long_running:
+    parent: cujs
+    props:
+      feature: A task runs for days in short turns
+      tier: primary
+      area: tasks
+  sc_wait_and_resume:
+    parent: cuj_long_running
+    props:
+      name: Wait on someone, then pick up
+      chart: chart_task
+      given: A task needs a reply from someone else
+      when: The reply arrives
+      then: It goes back in the queue and picks up from its notes
+      events: START, PROPOSE, JEV_ALLOW [!outbound], TOOL_DONE, WAIT, WOKE, START, FINISH
+  sc_question:
+    parent: cuj_long_running
+    props:
+      name: Ask you a question
+      chart: chart_task
+      given: Only you can answer something
+      when: You reply
+      then: The task carries on
+      events: START, ASK, REPLY, START, FINISH
+  sc_yield_and_bump:
+    parent: cuj_long_running
+    props:
+      name: Yield the turn, then you bump it
+      chart: chart_task
+      given: A long task ends its turn
+      when: You move it up the queue
+      then: It runs next
+      events: START, YIELD, BUMP, START, FINISH
+  sc_cancel_task:
+    parent: cuj_long_running
+    props:
+      name: Cancel a task
+      chart: chart_task
+      given: A task is working
+      when: You cancel it
+      then: It stops
+      events: START, CANCEL
+  sc_task_fails:
+    parent: cuj_long_running
+    props:
+      name: A task can't go on
+      chart: chart_task
+      given: A task hits an error it can't recover from
+      when: It fails
+      then: It posts the blocker in its thread
+      events: START, FAIL
+  cuj_checkins:
+    parent: cujs
+    props:
+      feature: It checks in only when something needs you
+      tier: primary
+      area: checkins
+  sc_heartbeat_skipped:
+    parent: cuj_checkins
+    props:
+      name: The router skips a heartbeat
+      chart: chart_checkin
+      given: It's a heartbeat in check-in hours
+      when: The router says it's not worth the big model
+      then: Nothing is posted
+      events: TICK, ROUTE [!worth_it]
+  sc_heartbeat_nothing:
+    parent: cuj_checkins
+    props:
+      name: Nothing needs you
+      chart: chart_checkin
+      given: The big model looks over mail, calendar and tasks
+      when: Nothing needs you
+      then: It stays quiet
+      events: TICK, ROUTE [worth_it], REVIEWED [!needs_you]
+  sc_heartbeat_post:
+    parent: cuj_checkins
+    props:
+      name: Something needs you
+      chart: chart_checkin
+      given: The big model looks over mail, calendar and tasks
+      when: Something needs you
+      then: It posts one check-in in the channel
+      events: TICK, ROUTE [worth_it], REVIEWED [needs_you]
+  sc_quiet_hold_then_brief:
+    parent: cuj_checkins
+    props:
+      name: Found at night, told in the brief
+      chart: chart_checkin
+      given: It's quiet hours
+      when: A scheduled run finds something that needs you
+      then: The post waits for the 7 AM brief
+      events: QUIET_START, RUN, REVIEWED [needs_you], BRIEF, POSTED
+  sc_quiet_nothing:
+    parent: cuj_checkins
+    props:
+      name: A quiet night
+      chart: chart_checkin
+      given: It's quiet hours
+      when: A scheduled run finds nothing
+      then: Nothing is held
+      events: QUIET_START, RUN, REVIEWED [!needs_you]
+  cuj_schedules:
+    parent: cujs
+    props:
+      feature: You set reminders, routines and watches in your own words
+      tier: secondary
+      area: schedules
+  sc_reminder:
+    parent: cuj_schedules
+    props:
+      name: A reminder fires once
+      chart: chart_schedule
+      given: You set a reminder
+      when: Its time comes
+      then: It runs once and finishes
+      events: FIRE, RAN [!repeats]
+  sc_routine:
+    parent: cuj_schedules
+    props:
+      name: A routine repeats
+      chart: chart_schedule
+      given: You set a Monday preview of the week
+      when: Two Mondays pass
+      then: It ran twice and is still set
+      events: FIRE, RAN [repeats], FIRE, RAN [repeats]
+  sc_watch:
+    parent: cuj_schedules
+    props:
+      name: A watch stops when its condition is met
+      chart: chart_schedule
+      given: You set a watch on a reply
+      when: The second check finds it
+      then: It tells you and stops
+      events: FIRE, RAN [repeats], FIRE, CONDITION_MET
+  sc_cancel_schedule:
+    parent: cuj_schedules
+    props:
+      name: Cancel a schedule
+      chart: chart_schedule
+      given: A routine is set
+      when: You cancel it
+      then: It never runs again
+      events: CANCEL
+  cuj_memory:
+    parent: cujs
+    props:
+      feature: Memory you can read, fix and make it forget
+      tier: secondary
+      area: memory
+  sc_memory_lifecycle:
+    parent: cuj_memory
+    props:
+      name: Condensed, fixed, then forgotten
+      chart: chart_memory
+      given: Today's note mentions something worth keeping
+      when: The nightly pass condenses it, you fix it, then tell it to forget
+      then: The file is deleted and the index rebuilt
+      events: CONDENSE, EDIT, FORGET
+  sc_forget_note:
+    parent: cuj_memory
+    props:
+      name: Forget a daily note
+      chart: chart_memory
+      given: A daily note holds something you don't want kept
+      when: You tell it to forget
+      then: It's gone before the nightly pass
+      events: FORGET
+
+  # ── Invariants the charts must keep (proved in Lean) ───────────────
+  invariants:
+    parent: personal_agent
+    props:
+      title: Invariants
+  inv_outbound_needs_your_yes:
+    parent: invariants
+    props:
+      statement: Nothing is sent, bought, booked or posted without your signed yes, and each yes covers one action
+      category: statechart
+      threat_signal: The agent acts in your real accounts on its own, or reuses one approval for a second action
+      chart: chart_task
+      rule: precedence
+      before: approve
+      after: outbound
+      prover: lean
+  inv_jev_before_your_yes:
+    parent: invariants
+    props:
+      statement: Jev has allowed every action before you're asked to approve it, including an edited one
+      category: statechart
+      threat_signal: You approve an action that isn't one of the agent's sanctioned decisions
+      chart: chart_task
+      rule: precedence
+      before: jev_allow
+      after: approve
+      prover: lean
+  inv_reads_through_jev:
+    parent: invariants
+    props:
+      statement: Every read runs only after Jev has allowed it
+      category: statechart
+      threat_signal: A tool call skips the decision layer because it looked harmless
+      chart: chart_task
+      rule: precedence
+      before: jev_allow
+      after: read
+      prover: lean
+  inv_task_can_always_end:
+    parent: invariants
+    props:
+      statement: Every task can always end, by finishing or by you cancelling it
+      category: statechart
+      threat_signal: A task gets stuck with no way to finish or stop it
+      chart: chart_task
+      rule: no_dead_ends
+      prover: lean
+  inv_task_all_reachable:
+    parent: invariants
+    props:
+      statement: Every state of a task can be reached
+      category: statechart
+      threat_signal: A status is designed that no task can ever be in
+      chart: chart_task
+      rule: all_reachable
+      prover: lean
+  inv_task_transitions_fire:
+    parent: invariants
+    props:
+      statement: Every transition of a task can actually happen
+      category: statechart
+      threat_signal: A button or event is drawn that can never do anything
+      chart: chart_task
+      rule: every_transition_fires
+      prover: lean
+  inv_one_checkin_per_heartbeat:
+    parent: invariants
+    props:
+      statement: At most one check-in is posted per heartbeat
+      category: statechart
+      threat_signal: The agent posts again and again, or posts at night
+      chart: chart_checkin
+      rule: precedence
+      before: tick
+      after: post_checkin
+      prover: lean
+  inv_big_model_after_router:
+    parent: invariants
+    props:
+      statement: A heartbeat's check-in comes only after the router woke the big model
+      category: statechart
+      threat_signal: Every heartbeat runs the big model and the mini stays busy
+      chart: chart_checkin
+      rule: precedence
+      before: wake_model
+      after: post_checkin
+      prover: lean
+  inv_checkin_all_reachable:
+    parent: invariants
+    props:
+      statement: Every check-in state can be reached
+      category: statechart
+      threat_signal: Quiet hours or the brief are drawn but never happen
+      chart: chart_checkin
+      rule: all_reachable
+      prover: lean
+  inv_checkin_transitions_fire:
+    parent: invariants
+    props:
+      statement: Every check-in transition can actually happen
+      category: statechart
+      threat_signal: A check-in path is drawn that can never run
+      chart: chart_checkin
+      rule: every_transition_fires
+      prover: lean
+  inv_schedule_can_always_stop:
+    parent: invariants
+    props:
+      statement: Every reminder, routine or watch can always be stopped
+      category: statechart
+      threat_signal: A routine keeps running after you want it gone
+      chart: chart_schedule
+      rule: no_dead_ends
+      prover: lean
+  inv_schedule_transitions_fire:
+    parent: invariants
+    props:
+      statement: Every schedule transition can actually happen
+      category: statechart
+      threat_signal: A watch can never stop, or a reminder can never finish
+      chart: chart_schedule
+      rule: every_transition_fires
+      prover: lean
+  inv_memory_can_always_forget:
+    parent: invariants
+    props:
+      statement: Any memory entry can always be forgotten
+      category: statechart
+      threat_signal: Something you told it to forget comes back
+      chart: chart_memory
+      rule: no_dead_ends
+      prover: lean
+  inv_memory_transitions_fire:
+    parent: invariants
+    props:
+      statement: Every memory transition can actually happen
+      category: statechart
+      threat_signal: The nightly pass or an edit is drawn but can't run
+      chart: chart_memory
+      rule: every_transition_fires
+      prover: lean
+
+  # ── Rules the charts can't state (checked by review, not Bantay) ───
+  constraints:
+    parent: personal_agent
+    props:
+      title: Design constraints
+      _pattern: flat_list
+  con_queue_order:
+    parent: constraints
+    props:
+      text: One model, one turn at a time. The queue runs your messages first, then waiting tasks, then scheduled runs.
+      domain: loop
+  con_reports:
+    parent: constraints
+    props:
+      text: A task posts in its thread only for a result, a question or a blocker. Progress goes on its status line.
+      domain: tasks
+  con_unattended:
+    parent: constraints
+    props:
+      text: A scheduled run can't get your yes, so anything outbound becomes the task's question instead of happening. In chart_task this is the same path as any approval, so the gate never needs to know who is watching.
+      domain: gate
+  con_signed_answers:
+    parent: constraints
+    props:
+      text: An approval answer is signed with your device key, so the loop knows it came from you. Unsigned answers are ignored (tr_task_approve_unsigned).
+      domain: gate
+  con_quiet_hours:
+    parent: constraints
+    props:
+      text: Outside the hours you set, runs still happen, but their posts wait for the morning brief. In chart_checkin only check-in hours have a TICK, which is why inv_one_checkin_per_heartbeat also keeps check-ins out of quiet hours.
+      domain: checkins
+  con_milestone_1_read_only:
+    parent: constraints
+    props:
+      text: Milestone 1 is read-only — a Fastmail read-only token, and Jev sanctions no outbound decisions, so tr_task_allow_outbound never fires. It posts to you in stock Mattermost as "Zach's agent".
+      domain: milestones
+  con_neutral_browser_tools:
+    parent: constraints
+    props:
+      text: The model only sees neutral browser tools (open page, click, read page), so Brave can be swapped for Firefox without retraining.
+      domain: tools
+  con_files_are_the_record:
+    parent: constraints
+    props:
+      text: .aide files are the record and SQLite only a rebuildable index. Schema changes are add-only, so old threads always load.
+      domain: memory
+  con_forgotten_stays_gone:
+    parent: constraints
+    props:
+      text: Forgotten is a final state, so nothing leads out of it. Bantay's structural check fails any transition out of a final state.
+      domain: memory
+  con_log_every_turn:
+    parent: constraints
+    props:
+      text: Every turn and your reaction to it is logged to a local trace file from day one.
+      domain: loop
+
+relationships:
+  - { from: sc_send_approved, to: inv_outbound_needs_your_yes, type: protected_by }
+  - { from: sc_buy_approved, to: inv_outbound_needs_your_yes, type: protected_by }
+  - { from: sc_book_approved, to: inv_outbound_needs_your_yes, type: protected_by }
+  - { from: sc_edit_then_post, to: inv_jev_before_your_yes, type: protected_by }
+  - { from: sc_unsigned_ignored, to: inv_outbound_needs_your_yes, type: protected_by }
+  - { from: sc_card_expires, to: inv_outbound_needs_your_yes, type: protected_by }
+  - { from: sc_action_fails, to: inv_outbound_needs_your_yes, type: protected_by }
+  - { from: sc_unattended_outbound, to: inv_outbound_needs_your_yes, type: protected_by }
+  - { from: sc_read_and_answer, to: inv_reads_through_jev, type: protected_by }
+  - { from: sc_heartbeat_post, to: inv_one_checkin_per_heartbeat, type: protected_by }
+  - { from: sc_quiet_hold_then_brief, to: inv_one_checkin_per_heartbeat, type: protected_by }
+  - { from: sc_cancel_schedule, to: inv_schedule_can_always_stop, type: protected_by }
+  - { from: sc_memory_lifecycle, to: inv_memory_can_always_forget, type: protected_by }
+  - { from: sc_forget_note, to: inv_memory_can_always_forget, type: protected_by }

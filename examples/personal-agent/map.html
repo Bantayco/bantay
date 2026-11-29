@@ -1,0 +1,1749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aide Visualizer</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+:root {
+  --bg: #FAFAFA; --fg: #292929; --mt: #757575; --bd: rgba(0,0,0,0.08); --hint: #999;
+  --accent: #1A8917; --blue: #2563eb; --green: #1A8917; --purple: #7c3aed; --amber: #f59e0b; --coral: #e8593c;
+  --grid: 20px;
+  --serif: Charter, Georgia, serif;
+  --sans: -apple-system, BlinkMacSystemFont, sans-serif;
+
+}
+@media(prefers-color-scheme:dark){:root{
+  --bg:#1a1a1a; --fg:#e8e6e1; --bd:rgba(255,255,255,0.08); --mt:#888; --hint:#666;
+
+}}
+
+html, body { height: 100%; margin: 0; }
+body { font-family: var(--sans); background: var(--bg); color: var(--fg); }
+
+/* APP LAYOUT */
+.app { display:flex; height:100vh; }
+
+/* SHARED SIDEBAR */
+.sidebar { width:220px; border-right:1px solid var(--bd); padding:12px; overflow-y:auto; height:100%; background:var(--bg); z-index:25; flex-shrink:0; }
+.area-label { font-size:9px; font-family:monospace; color:var(--hint); text-transform:uppercase; letter-spacing:1px; margin-top:12px; margin-bottom:4px; }
+.area-label:first-child { margin-top:0; }
+.cuj-group { margin-bottom:8px; }
+.cuj-name { font-size:11px; font-weight:600; color:var(--fg); margin-bottom:4px; padding:4px 6px; border-radius:4px; cursor:pointer; }
+.cuj-name:hover { background:var(--bd); }
+.cuj-name.selected { background:var(--accent); color:#fff; }
+.scenario-item { font-size:10px; color:var(--mt); padding:4px 6px 4px 16px; border-radius:4px; cursor:pointer; transition:all 0.15s; margin-bottom:2px; }
+.scenario-item:hover { background:var(--bd); color:var(--fg); }
+.scenario-item.current { background:var(--accent); color:#fff; }
+
+/* RESIZE HANDLE */
+.resize-handle { width:4px; background:var(--bd); cursor:col-resize; flex-shrink:0; transition:background 0.15s; }
+.resize-handle:hover { background:var(--accent); }
+
+/* CANVAS PANEL */
+.canvas-panel { flex:1; display:flex; flex-direction:column; overflow:hidden; }
+.canvas-toolbar { height:40px; display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid var(--bd); background:var(--bg); }
+.canvas-toolbar .mode-btns { display:flex; gap:2px; }
+.mode-btn { padding:4px 14px; border:1px solid var(--bd); border-radius:6px; background:none; color:var(--mt); cursor:pointer; font-family:monospace; font-size:11px; }
+.mode-btn.active { background:var(--fg); color:var(--bg); border-color:var(--fg); }
+.canvas-toolbar .spacer { flex:1; }
+.canvas-toolbar .zoom-btns { display:flex; gap:2px; }
+.canvas-toolbar .zoom-btns button { width:28px; height:28px; border:1px solid var(--bd); border-radius:4px; background:var(--bg); color:var(--fg); font-size:14px; cursor:pointer; display:flex; align-items:center; justify-content:center; font-family:monospace; }
+.canvas-toolbar .zoom-btns button:hover { background:var(--bd); }
+.canvas-toolbar .zoom-label { font-size:10px; font-family:monospace; color:var(--hint); padding:0 8px; }
+.debug-toggle { width:28px; height:28px; border:1px solid var(--bd); border-radius:4px; background:var(--bg); color:var(--hint); font-size:14px; cursor:pointer; display:flex; align-items:center; justify-content:center; margin-left:8px; }
+.debug-toggle:hover { background:var(--bd); }
+.debug-toggle.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+
+/* MAP CANVAS */
+#map-canvas { flex:1; position:relative; overflow:hidden; display:flex; }
+#map-canvas.hidden { display:none; }
+.pan-layer { position:absolute; width:4000px; height:3000px; transform-origin:0 0; background-image:radial-gradient(circle,var(--bd) 1px,transparent 1px); background-size:var(--grid) var(--grid); }
+.screen { position:absolute; width:220px; min-height:476px; background:var(--bg); border:1px solid var(--bd); border-radius:10px; overflow:visible; font-family:var(--sans); font-size:11px; color:var(--fg); box-shadow:0 2px 10px rgba(0,0,0,0.08); cursor:grab; user-select:none; z-index:3; display:flex; flex-direction:column; transition:box-shadow 0.15s, opacity 0.2s; }
+.screen.dimmed { opacity:0.2; }
+@media(prefers-color-scheme:dark){ .screen { box-shadow:0 2px 12px rgba(0,0,0,0.5); } }
+.screen.dragging { z-index:10; cursor:grabbing; box-shadow:0 6px 24px rgba(0,0,0,0.18); transition:none; }
+.screen.highlighted { box-shadow:0 0 0 3px var(--accent), 0 6px 24px rgba(0,0,0,0.18); z-index:15; }
+.s-body { padding:8px 10px; flex:1; font-family:var(--serif); position:relative; border-radius:10px 10px 0 0; }
+.s-tag { position:absolute; top:-18px; left:0; font-size:10px; font-family:monospace; color:var(--mt); white-space:nowrap; pointer-events:none; }
+.s-tag-id { font-size:8px; color:var(--hint); margin-left:6px; display:none; }
+
+.comp-box { padding:4px 0; margin-bottom:2px; position:relative; }
+.comp-label { font-size:8px; font-family:monospace; color:var(--accent); opacity:0.5; margin-bottom:2px; display:none; }
+.nav-comp { position:relative; }
+.walk-screen [data-trigger],
+.walk-screen [data-comp-id] { touch-action:manipulation; }
+.walk-trigger-target { outline:2px solid var(--accent); outline-offset:3px; border-radius:6px; box-shadow:0 0 0 3px rgba(26,137,23,0.16); cursor:pointer; }
+.walk-trigger-target * { cursor:pointer; }
+.walk-trigger-target:active { opacity:0.82; }
+
+/* DEBUG MODE */
+.app.debug-mode .s-tag-id { display:inline; }
+.app.debug-mode .comp-label { display:block; }
+.app.debug-mode .comp-box { border:1px dashed var(--accent); border-radius:4px; padding:4px; opacity:0.85; }
+.app.debug-mode .screen::after,
+.app.debug-mode .storyboard-card::after,
+.app.debug-mode .walk-screen::after { content:''; position:absolute; inset:0; background:rgba(0,0,0,0.12); border-radius:inherit; pointer-events:none; }
+@media(prefers-color-scheme:dark){ .app.debug-mode .screen::after, .app.debug-mode .storyboard-card::after, .app.debug-mode .walk-screen::after { background:rgba(255,255,255,0.08); } }
+.comp-desc { font-size:10px; color:var(--hint); }
+.nav-bar { display:flex; justify-content:space-around; padding:8px; border-top:1px solid var(--bd); font-size:9px; color:var(--mt); }
+.nav-footer { padding:6px 10px; border-top:1px solid var(--bd); font-size:9px; color:var(--hint); text-align:center; font-style:italic; }
+
+.arrow-highlighted { stroke-width:3 !important; }
+
+/* STORYBOARD */
+.storyboard-container { display:none; position:absolute; top:0; left:0; width:100%; height:100%; }
+.storyboard-container.active { display:block; }
+.default-screens { display:block; }
+.default-screens.hidden { display:none; }
+.storyboard-card { position:absolute; width:220px; min-height:476px; background:var(--bg); border:1px solid var(--bd); border-radius:10px; overflow:visible; font-family:var(--sans); font-size:11px; color:var(--fg); box-shadow:0 2px 10px rgba(0,0,0,0.08); z-index:3; display:flex; flex-direction:column; }
+@media(prefers-color-scheme:dark){ .storyboard-card { box-shadow:0 2px 12px rgba(0,0,0,0.5); } }
+.storyboard-label { position:absolute; bottom:-40px; left:0; width:100%; text-align:center; }
+.storyboard-label .scenario-name { font-size:10px; font-family:monospace; color:var(--fg); display:block; }
+.storyboard-label .screen-id { font-size:9px; font-family:monospace; color:var(--hint); display:block; }
+.storyboard-card.highlighted { box-shadow:0 0 0 3px var(--accent), 0 6px 24px rgba(0,0,0,0.18); z-index:15; }
+
+/* WALK CANVAS */
+#walk-canvas { flex:1; display:none; }
+#walk-canvas.active { display:flex; }
+.walk-content { display:flex; flex:1; }
+.walk-resize-handle { width:4px; background:var(--bd); cursor:col-resize; flex-shrink:0; transition:background 0.15s; }
+.walk-resize-handle:hover { background:var(--accent); }
+.walk-screen-wrap { flex:1; display:flex; align-items:center; justify-content:center; padding:24px; background:var(--bd); position:relative; }
+.walk-screen { width:220px; min-height:476px; background:var(--bg); border:1px solid var(--bd); border-radius:10px; overflow:visible; font-family:var(--sans); font-size:11px; color:var(--fg); box-shadow:0 2px 10px rgba(0,0,0,0.08); display:flex; flex-direction:column; transition:opacity 0.2s,transform 0.2s; position:relative; }
+.walk-screen.transitioning { opacity:0; transform:translateX(24px); }
+.ws-tag { position:absolute; top:-18px; left:0; font-size:10px; font-family:monospace; color:var(--mt); white-space:nowrap; pointer-events:none; }
+.ws-body { padding:8px 10px; flex:1; font-family:var(--serif); position:relative; border-radius:10px 10px 0 0; }
+
+.walk-panel { width:300px; border-left:1px solid var(--bd); padding:16px; display:flex; flex-direction:column; }
+.walk-progress { display:flex; gap:3px; margin-bottom:12px; flex-wrap:wrap; }
+.walk-dot { width:8px; height:8px; border-radius:4px; background:var(--bd); transition:background 0.2s; }
+.walk-dot.done { background:var(--accent); }
+.walk-dot.current { background:var(--blue); transform:scale(1.3); }
+.walk-step-counter { font-size:10px; font-family:monospace; color:var(--hint); margin-bottom:6px; }
+.walk-scenario-name { font-size:15px; font-weight:600; color:var(--fg); margin-bottom:4px; line-height:1.3; font-family:var(--serif); }
+.walk-scenario-id { font-size:9px; font-family:monospace; color:var(--accent); margin-bottom:12px; }
+.walk-gherkin { font-family:monospace; font-size:11px; line-height:1.8; margin-bottom:16px; }
+.walk-gherkin .kw { color:var(--accent); font-weight:600; }
+.walk-invariants { margin-bottom:16px; }
+.walk-inv-title { font-size:9px; font-family:monospace; color:var(--hint); text-transform:uppercase; letter-spacing:1px; margin-bottom:4px; }
+.walk-inv-item { font-size:9px; font-family:monospace; color:var(--coral); margin-bottom:2px; }
+.walk-nav-btns { display:flex; gap:8px; margin-top:auto; }
+.walk-nav-btns button { flex:1; padding:10px; border:1px solid var(--bd); border-radius:8px; background:none; color:var(--fg); cursor:pointer; font-family:var(--sans); font-size:12px; transition:all 0.15s; }
+.walk-nav-btns button:hover { background:var(--bd); }
+.walk-nav-btns button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+.walk-nav-btns button.primary:hover { opacity:0.9; }
+.walk-nav-btns button:disabled { opacity:0.3; cursor:default; }
+
+/* GRAPH VIEW */
+.graph-node { position:absolute; width:220px; min-height:476px; background:var(--bg); border:1px solid var(--bd); border-radius:10px; overflow:visible; font-family:var(--sans); font-size:11px; color:var(--fg); box-shadow:0 2px 10px rgba(0,0,0,0.08); z-index:3; display:flex; flex-direction:column; transition:box-shadow 0.15s, opacity 0.2s; cursor:grab; user-select:none; }
+.graph-node.dimmed { opacity:0.2; }
+.graph-node.highlighted { box-shadow:0 0 0 3px var(--accent), 0 6px 24px rgba(0,0,0,0.18); z-index:15; opacity:1; }
+.graph-node.edge-hover { box-shadow:0 0 0 3px #fff, 0 6px 24px rgba(0,0,0,0.25); z-index:16; }
+.edge-line.edge-hover, .edge-line.arrow-highlighted.edge-hover { stroke:#fff !important; stroke-width:3.5 !important; filter:drop-shadow(0 0 4px rgba(255,255,255,0.5)); }
+.graph-group { position:absolute; border:1.5px dashed var(--bd); border-radius:14px; background:color-mix(in srgb, var(--fg) 3%, transparent); z-index:1; pointer-events:none; transition:opacity 0.2s; }
+.graph-group[data-depth="1"] { z-index:2; background:color-mix(in srgb, var(--fg) 5%, transparent); }
+.graph-group .g-tag { position:absolute; top:12px; left:16px; font-family:var(--mono, monospace); font-size:11px; color:var(--hint); }
+.graph-group.dimmed { opacity:0.25; }
+.graph-group.highlighted { border-color:var(--accent); }
+.graph-node.dragging { z-index:20; cursor:grabbing; box-shadow:0 6px 24px rgba(0,0,0,0.18); transition:none; }
+@media(prefers-color-scheme:dark){ .graph-node { box-shadow:0 2px 12px rgba(0,0,0,0.5); } }
+
+/* CUJ MAPS */
+.cuj-map { position:absolute; top:0; left:0; width:100%; height:100%; }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- SHARED SIDEBAR -->
+  <div class="sidebar" id="sidebar"></div>
+  <div class="resize-handle" id="resize-handle"></div>
+
+  <!-- CANVAS PANEL -->
+  <div class="canvas-panel">
+    <div class="canvas-toolbar">
+      <div class="mode-btns">
+        <button class="mode-btn active" id="mode-map" onclick="setMode('map')">Map</button>
+        <button class="mode-btn" id="mode-walk" onclick="setMode('walk')">Walkthrough</button>
+      </div>
+      <span class="spacer"></span>
+      <div class="zoom-btns" id="zoom-btns">
+        <button id="zoom-out">-</button>
+        <button id="zoom-in">+</button>
+        <button id="zoom-fit">◻</button>
+        <button id="zoom-reset">1:1</button>
+      </div>
+      <span class="zoom-label" id="zoom-label">100%</span>
+      <button class="debug-toggle" id="debug-toggle" onclick="toggleDebug()" title="Toggle IDs">◉</button>
+    </div>
+
+    <!-- MAP CANVAS -->
+    <div id="map-canvas">
+      <div class="pan-layer" id="pan-layer">
+        <svg id="arrows" style="position:absolute;inset:0;width:100%;height:100%;z-index:10;overflow:visible;pointer-events:none;"></svg>
+        
+        <div class="cuj-map" id="cuj-map-cuj_reads" style="display:none;">
+          <svg class="cuj-map-arrows" id="arrows-cuj_reads" style="position:absolute;inset:0;width:100%;height:100%;z-index:10;overflow:visible;pointer-events:none;"></svg>
+          
+    <div class="graph-group" id="graph-node-st_open" data-depth="0" style="left:92px;top:92px;width:1299px;height:1103px;">
+      <div class="g-tag">st_open</div>
+    </div>
+
+    <div class="graph-group" id="graph-node-st_working" data-depth="1" style="left:422px;top:330px;width:932px;height:833px;">
+      <div class="g-tag">st_working</div>
+    </div>
+
+    <div class="graph-node" id="graph-node-st_queued" style="left:124px;top:140px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_queued</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px">Queued, 2 ahead</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_planning" style="left:1102px;top:655px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_planning</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px">Working</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Planning the next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_checking" style="left:454px;top:497px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_checking</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px">Working</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div>✓ Planned: reply to the plumber</div><div style="color:var(--hint)">⋯ Jev is checking the action</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_acting" style="left:783px;top:378px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_acting</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px">Working</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Searching your calendar</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_done" style="left:1719px;top:655px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_done</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px">Done</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+        </div>
+
+        <div class="cuj-map" id="cuj-map-cuj_outbound" style="display:none;">
+          <svg class="cuj-map-arrows" id="arrows-cuj_outbound" style="position:absolute;inset:0;width:100%;height:100%;z-index:10;overflow:visible;pointer-events:none;"></svg>
+          
+    <div class="graph-group" id="graph-node-st_open" data-depth="0" style="left:92px;top:92px;width:2110px;height:1560px;">
+      <div class="g-tag">st_open</div>
+    </div>
+
+    <div class="graph-group" id="graph-node-st_working" data-depth="1" style="left:1203px;top:914px;width:932px;height:646px;">
+      <div class="g-tag">st_working</div>
+    </div>
+
+    <div class="graph-group" id="graph-node-st_needs_you" data-depth="1" style="left:457px;top:470px;width:305px;height:1080px;">
+      <div class="g-tag">st_needs_you</div>
+    </div>
+
+    <div class="graph-node" id="graph-node-st_queued" style="left:860px;top:419px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_queued</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px">Queued, 2 ahead</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_planning" style="left:1575px;top:962px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_planning</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px">Working</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Planning the next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_checking" style="left:1883px;top:1041px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_checking</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px">Working</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div>✓ Planned: reply to the plumber</div><div style="color:var(--hint)">⋯ Jev is checking the action</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_executing" style="left:1235px;top:962px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_executing</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px">Working</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Sending from your Fastmail…</div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_approval" style="left:500px;top:546px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_approval</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px">Needs you</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.<div style="color:var(--hint);font-size:12px">Expires in 2 hours</div></div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_question" style="left:500px;top:1042px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_question</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px">Needs you</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_approved" style="left:124px;top:140px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_approved</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px">Queued, 2 ahead</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Approved on your phone. Queued to send.</div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_done" style="left:2531px;top:792px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_done</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px">Done</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+        </div>
+
+        <div class="cuj-map" id="cuj-map-cuj_long_running" style="display:none;">
+          <svg class="cuj-map-arrows" id="arrows-cuj_long_running" style="position:absolute;inset:0;width:100%;height:100%;z-index:10;overflow:visible;pointer-events:none;"></svg>
+          
+    <div class="graph-group" id="graph-node-st_open" data-depth="0" style="left:92px;top:187px;width:1740px;height:1279px;">
+      <div class="g-tag">st_open</div>
+    </div>
+
+    <div class="graph-group" id="graph-node-st_working" data-depth="1" style="left:134px;top:245px;width:951px;height:726px;">
+      <div class="g-tag">st_working</div>
+    </div>
+
+    <div class="graph-group" id="graph-node-st_needs_you" data-depth="1" style="left:1203px;top:341px;width:284px;height:556px;">
+      <div class="g-tag">st_needs_you</div>
+    </div>
+
+    <div class="graph-node" id="graph-node-st_queued" style="left:1580px;top:436px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_queued</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px">Queued, 2 ahead</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_planning" style="left:166px;top:293px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_planning</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px">Working</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Planning the next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_checking" style="left:514px;top:463px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_checking</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px">Working</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div>✓ Planned: reply to the plumber</div><div style="color:var(--hint)">⋯ Jev is checking the action</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_acting" style="left:833px;top:384px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_acting</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px">Working</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Searching your calendar</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_question" style="left:1235px;top:389px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_question</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px">Needs you</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_waiting" style="left:1235px;top:917px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_waiting</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px">Waiting on the plumber</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_done" style="left:2160px;top:1165px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_done</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px">Done</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_failed" style="left:2160px;top:92px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_failed</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px">Failed</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_cancelled" style="left:2160px;top:628px;">
+      <div class="s-tag">Thread<span class="s-tag-id">st_cancelled</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_status_chip" data-trigger="comp_status_chip"><div class="comp-label">comp_status_chip</div><div style="display:flex;justify-content:space-between;align-items:center;padding:8px"><div style="font-weight:600">Reply to the plumber about Tuesday</div><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px">Cancelled</span></div>
+</div><div class="comp-box" data-comp-id="comp_step_log" data-trigger="comp_step_log"><div class="comp-label">comp_step_log</div><div style="padding:8px;font-size:13px"><div>✓ Read 4 emails</div><div style="color:var(--hint)">⋯ Next step</div></div>
+</div><div class="comp-box" data-comp-id="comp_approval_card" data-trigger="comp_approval_card"><div class="comp-label">comp_approval_card</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Send reply to the plumber</div><div style="margin:6px 0">Tuesday at 10 works for me.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Approve</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Deny</span></div></div>
+</div><div class="comp-box" data-comp-id="comp_question_card" data-trigger="comp_question_card"><div class="comp-label">comp_question_card</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Question</div><div style="margin:6px 0">Which address should the plumber come to?</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Reply</span></div></div>
+</div></div>
+      
+    </div>
+        </div>
+
+        <div class="cuj-map" id="cuj-map-cuj_checkins" style="display:none;">
+          <svg class="cuj-map-arrows" id="arrows-cuj_checkins" style="position:absolute;inset:0;width:100%;height:100%;z-index:10;overflow:visible;pointer-events:none;"></svg>
+          
+    <div class="graph-group" id="graph-node-st_awake" data-depth="0" style="left:107px;top:92px;width:989px;height:675px;">
+      <div class="g-tag">st_awake</div>
+    </div>
+
+    <div class="graph-group" id="graph-node-st_quiet" data-depth="0" style="left:1487px;top:578px;width:1078px;height:556px;">
+      <div class="g-tag">st_quiet</div>
+    </div>
+
+    <div class="graph-node" id="graph-node-st_idle" style="left:453px;top:259px;">
+      <div class="s-tag">Channel<span class="s-tag-id">st_idle</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_checkin_post" data-trigger="comp_checkin_post"><div class="comp-label">comp_checkin_post</div><div style="padding:8px;color:var(--hint)">No new post</div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_routing" style="left:844px;top:180px;">
+      <div class="s-tag">Channel<span class="s-tag-id">st_routing</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_checkin_post" data-trigger="comp_checkin_post"><div class="comp-label">comp_checkin_post</div><div style="padding:8px;color:var(--hint)">No new post</div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_reviewing" style="left:139px;top:140px;">
+      <div class="s-tag">Channel<span class="s-tag-id">st_reviewing</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_checkin_post" data-trigger="comp_checkin_post"><div class="comp-label">comp_checkin_post</div><div style="padding:8px;color:var(--hint)">No new post</div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_resting" style="left:1978px;top:626px;">
+      <div class="s-tag">Channel<span class="s-tag-id">st_resting</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_checkin_post" data-trigger="comp_checkin_post"><div class="comp-label">comp_checkin_post</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)"><div style="font-weight:600">Held for the brief</div><div style="margin:6px 0">1 thing found overnight</div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_reviewing_quiet" style="left:1519px;top:626px;">
+      <div class="s-tag">Channel<span class="s-tag-id">st_reviewing_quiet</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_checkin_post" data-trigger="comp_checkin_post"><div class="comp-label">comp_checkin_post</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)"><div style="font-weight:600">Held for the brief</div><div style="margin:6px 0">1 thing found overnight</div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_briefing" style="left:2313px;top:626px;">
+      <div class="s-tag">Channel<span class="s-tag-id">st_briefing</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_checkin_post" data-trigger="comp_checkin_post"><div class="comp-label">comp_checkin_post</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Morning brief, 7 AM</div><div style="margin:6px 0">2 things need you today.<div>• The dentist moved Thursday to 3 PM</div><div>• The plumber replied about Tuesday</div></div></div>
+</div></div>
+      
+    </div>
+        </div>
+
+        <div class="cuj-map" id="cuj-map-cuj_schedules" style="display:none;">
+          <svg class="cuj-map-arrows" id="arrows-cuj_schedules" style="position:absolute;inset:0;width:100%;height:100%;z-index:10;overflow:visible;pointer-events:none;"></svg>
+          
+    <div class="graph-group" id="graph-node-st_active" data-depth="0" style="left:92px;top:279px;width:769px;height:619px;">
+      <div class="g-tag">st_active</div>
+    </div>
+
+    <div class="graph-node" id="graph-node-st_armed" style="left:609px;top:327px;">
+      <div class="s-tag">Reminders, routines and watches<span class="s-tag-id">st_armed</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_schedule_row" data-trigger="comp_schedule_row"><div class="comp-label">comp_schedule_row</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Monday preview of the week</div><div style="margin:6px 0">Routine · next run Mon 8 AM</div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_sched_running" style="left:124px;top:390px;">
+      <div class="s-tag">Reminders, routines and watches<span class="s-tag-id">st_sched_running</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_schedule_row" data-trigger="comp_schedule_row"><div class="comp-label">comp_schedule_row</div><div style="border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Monday preview of the week</div><div style="margin:6px 0">Running now</div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_sched_finished" style="left:1309px;top:628px;">
+      <div class="s-tag">Reminders, routines and watches<span class="s-tag-id">st_sched_finished</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_schedule_row" data-trigger="comp_schedule_row"><div class="comp-label">comp_schedule_row</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)"><div style="font-weight:600">Watch: the plumber's reply</div><div style="margin:6px 0">Finished · reply came in</div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_sched_cancelled" style="left:1309px;top:92px;">
+      <div class="s-tag">Reminders, routines and watches<span class="s-tag-id">st_sched_cancelled</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_schedule_row" data-trigger="comp_schedule_row"><div class="comp-label">comp_schedule_row</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)"><div style="font-weight:600">Monday preview of the week</div><div style="margin:6px 0">Cancelled</div></div>
+</div></div>
+      
+    </div>
+        </div>
+
+        <div class="cuj-map" id="cuj-map-cuj_memory" style="display:none;">
+          <svg class="cuj-map-arrows" id="arrows-cuj_memory" style="position:absolute;inset:0;width:100%;height:100%;z-index:10;overflow:visible;pointer-events:none;"></svg>
+          
+    <div class="graph-group" id="graph-node-st_kept" data-depth="0" style="left:92px;top:92px;width:676px;height:584px;">
+      <div class="g-tag">st_kept</div>
+    </div>
+
+    <div class="graph-node" id="graph-node-st_daily_note" style="left:124px;top:168px;">
+      <div class="s-tag">Memory tab<span class="s-tag-id">st_daily_note</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_memory_entry" data-trigger="comp_memory_entry"><div class="comp-label">comp_memory_entry</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Nov 28 daily note</div><div style="margin:6px 0">The plumber prefers mornings.</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Forget</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_fact" style="left:516px;top:168px;">
+      <div class="s-tag">Memory tab<span class="s-tag-id">st_fact</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_memory_entry" data-trigger="comp_memory_entry"><div class="comp-label">comp_memory_entry</div><div style="border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px"><div style="font-weight:600">Plumber</div><div style="margin:6px 0">Prefers mornings · from mail, Nov 28</div><div style="display:flex;gap:6px"><span style="background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px">Edit</span><span style="border:1px solid var(--bd);border-radius:6px;padding:3px 8px">Forget</span></div></div>
+</div></div>
+      
+    </div>
+
+    <div class="graph-node" id="graph-node-st_forgotten" style="left:1091px;top:146px;">
+      <div class="s-tag">Memory tab<span class="s-tag-id">st_forgotten</span></div>
+      <div class="s-body"><div class="comp-box" data-comp-id="comp_memory_entry" data-trigger="comp_memory_entry"><div class="comp-label">comp_memory_entry</div><div style="padding:8px;color:var(--hint)">Forgotten. The file is deleted and the index rebuilt.</div>
+</div></div>
+      
+    </div>
+        </div>
+        <div class="storyboard-container" id="storyboard-container"></div>
+      </div>
+    </div>
+
+    <!-- WALK CANVAS -->
+    <div id="walk-canvas">
+      <div class="walk-content">
+        <div class="walk-resize-handle" id="walk-resize-left"></div>
+        <div class="walk-screen-wrap"><div class="walk-screen" id="walk-screen"></div></div>
+        <div class="walk-resize-handle" id="walk-resize-right"></div>
+        <div class="walk-panel">
+          <div class="walk-progress" id="walk-progress"></div>
+          <div class="walk-step-counter" id="walk-step-counter"></div>
+          <div class="walk-scenario-name" id="walk-scenario-name"></div>
+          <div class="walk-scenario-id" id="walk-scenario-id"></div>
+          <div class="walk-gherkin" id="walk-gherkin"></div>
+          <div class="walk-invariants" id="walk-invariants"></div>
+          <div class="walk-nav-btns">
+            <button id="walk-prev" onclick="walkStep(-1)">← Back</button>
+            <button id="walk-next" class="primary" onclick="walkStep(1)">Next →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const cujs = {"cuj_reads":{"name":"The agent works a task that only reads","area":"tasks","scenarios":[{"id":"sc_read_and_answer","name":"Read, then answer","given":"You asked something in a thread","when":"The agent searches your mail and Jev allows it","then":"It answers in the thread","screen":"default","path":"tr_task_start,tr_task_propose,tr_task_allow_read,tr_task_read_done,tr_task_finish","events":"START, PROPOSE, JEV_ALLOW [!outbound], TOOL_DONE, FINISH","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"PROPOSE","tr":"tr_task_propose","from":"st_planning","to":"st_checking"},{"event":"JEV_ALLOW","tr":"tr_task_allow_read","from":"st_checking","to":"st_acting"},{"event":"TOOL_DONE","tr":"tr_task_read_done","from":"st_acting","to":"st_planning"},{"event":"FINISH","tr":"tr_task_finish","from":"st_planning","to":"st_done"}],"invs":["inv_reads_through_jev"]},{"id":"sc_jev_denies","name":"Jev turns an action down","given":"The model proposes an action outside its sanctioned decisions","when":"Jev denies it","then":"The model plans without it","screen":"default","path":"tr_task_start,tr_task_propose,tr_task_jev_deny,tr_task_finish","events":"START, PROPOSE, JEV_DENY, FINISH","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"PROPOSE","tr":"tr_task_propose","from":"st_planning","to":"st_checking"},{"event":"JEV_DENY","tr":"tr_task_jev_deny","from":"st_checking","to":"st_planning"},{"event":"FINISH","tr":"tr_task_finish","from":"st_planning","to":"st_done"}],"invs":[]}]},"cuj_outbound":{"name":"Sending, buying, booking or posting waits for your yes","area":"gate","scenarios":[{"id":"sc_send_approved","name":"Approve a send","given":"A reply is ready to go out from your Fastmail","when":"Jev allows it and you approve the card","then":"It sends, once","screen":"default","path":"tr_task_start,tr_task_propose,tr_task_allow_outbound,tr_task_approve,tr_task_send,tr_task_action_done,tr_task_finish","events":"START, PROPOSE, JEV_ALLOW [outbound], APPROVE [signed], SEND, ACTION_DONE, FINISH","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"PROPOSE","tr":"tr_task_propose","from":"st_planning","to":"st_checking"},{"event":"JEV_ALLOW","tr":"tr_task_allow_outbound","from":"st_checking","to":"st_approval"},{"event":"APPROVE","tr":"tr_task_approve","from":"st_approval","to":"st_approved"},{"event":"SEND","tr":"tr_task_send","from":"st_approved","to":"st_executing"},{"event":"ACTION_DONE","tr":"tr_task_action_done","from":"st_executing","to":"st_planning"},{"event":"FINISH","tr":"tr_task_finish","from":"st_planning","to":"st_done"}],"invs":["inv_outbound_needs_your_yes"]},{"id":"sc_buy_approved","name":"Approve a purchase","given":"A checkout in your Brave is ready","when":"You approve the card","then":"It buys, once","screen":"default","path":"tr_task_start,tr_task_propose,tr_task_allow_outbound,tr_task_approve,tr_task_buy,tr_task_action_done,tr_task_finish","events":"START, PROPOSE, JEV_ALLOW [outbound], APPROVE [signed], BUY, ACTION_DONE, FINISH","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"PROPOSE","tr":"tr_task_propose","from":"st_planning","to":"st_checking"},{"event":"JEV_ALLOW","tr":"tr_task_allow_outbound","from":"st_checking","to":"st_approval"},{"event":"APPROVE","tr":"tr_task_approve","from":"st_approval","to":"st_approved"},{"event":"BUY","tr":"tr_task_buy","from":"st_approved","to":"st_executing"},{"event":"ACTION_DONE","tr":"tr_task_action_done","from":"st_executing","to":"st_planning"},{"event":"FINISH","tr":"tr_task_finish","from":"st_planning","to":"st_done"}],"invs":["inv_outbound_needs_your_yes"]},{"id":"sc_book_approved","name":"Approve a booking","given":"A booking page in your Brave is filled in","when":"You approve the card","then":"It books, once","screen":"default","path":"tr_task_start,tr_task_propose,tr_task_allow_outbound,tr_task_approve,tr_task_book,tr_task_action_done,tr_task_finish","events":"START, PROPOSE, JEV_ALLOW [outbound], APPROVE [signed], BOOK, ACTION_DONE, FINISH","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"PROPOSE","tr":"tr_task_propose","from":"st_planning","to":"st_checking"},{"event":"JEV_ALLOW","tr":"tr_task_allow_outbound","from":"st_checking","to":"st_approval"},{"event":"APPROVE","tr":"tr_task_approve","from":"st_approval","to":"st_approved"},{"event":"BOOK","tr":"tr_task_book","from":"st_approved","to":"st_executing"},{"event":"ACTION_DONE","tr":"tr_task_action_done","from":"st_executing","to":"st_planning"},{"event":"FINISH","tr":"tr_task_finish","from":"st_planning","to":"st_done"}],"invs":["inv_outbound_needs_your_yes"]},{"id":"sc_edit_then_post","name":"Edit, then approve a post","given":"A post is waiting on its card","when":"You edit it, Jev checks it again, and you approve","then":"The edited post goes out","screen":"default","path":"tr_task_start,tr_task_propose,tr_task_allow_outbound,tr_task_edit,tr_task_allow_outbound,tr_task_approve,tr_task_post,tr_task_action_done,tr_task_finish","events":"START, PROPOSE, JEV_ALLOW [outbound], EDIT, JEV_ALLOW [outbound], APPROVE [signed], POST, ACTION_DONE, FINISH","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"PROPOSE","tr":"tr_task_propose","from":"st_planning","to":"st_checking"},{"event":"JEV_ALLOW","tr":"tr_task_allow_outbound","from":"st_checking","to":"st_approval"},{"event":"EDIT","tr":"tr_task_edit","from":"st_approval","to":"st_checking"},{"event":"JEV_ALLOW","tr":"tr_task_allow_outbound","from":"st_checking","to":"st_approval"},{"event":"APPROVE","tr":"tr_task_approve","from":"st_approval","to":"st_approved"},{"event":"POST","tr":"tr_task_post","from":"st_approved","to":"st_executing"},{"event":"ACTION_DONE","tr":"tr_task_action_done","from":"st_executing","to":"st_planning"},{"event":"FINISH","tr":"tr_task_finish","from":"st_planning","to":"st_done"}],"invs":["inv_jev_before_your_yes"]},{"id":"sc_unsigned_ignored","name":"An unsigned approval does nothing","given":"A card is waiting","when":"An approval arrives that your device didn't sign, then you deny","then":"Nothing goes out","screen":"default","path":"tr_task_start,tr_task_propose,tr_task_allow_outbound,tr_task_approve_unsigned,tr_task_deny,tr_task_start,tr_task_finish","events":"START, PROPOSE, JEV_ALLOW [outbound], APPROVE [!signed], DENY, START, FINISH","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"PROPOSE","tr":"tr_task_propose","from":"st_planning","to":"st_checking"},{"event":"JEV_ALLOW","tr":"tr_task_allow_outbound","from":"st_checking","to":"st_approval"},{"event":"APPROVE","tr":"tr_task_approve_unsigned","from":"st_approval","to":"st_approval"},{"event":"DENY","tr":"tr_task_deny","from":"st_approval","to":"st_queued"},{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"FINISH","tr":"tr_task_finish","from":"st_planning","to":"st_done"}],"invs":["inv_outbound_needs_your_yes"]},{"id":"sc_card_expires","name":"The card expires","given":"A card is waiting","when":"You don't answer before it expires","then":"Nothing goes out and the task replans","screen":"default","path":"tr_task_start,tr_task_propose,tr_task_allow_outbound,tr_task_expire,tr_task_start,tr_task_finish","events":"START, PROPOSE, JEV_ALLOW [outbound], EXPIRE, START, FINISH","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"PROPOSE","tr":"tr_task_propose","from":"st_planning","to":"st_checking"},{"event":"JEV_ALLOW","tr":"tr_task_allow_outbound","from":"st_checking","to":"st_approval"},{"event":"EXPIRE","tr":"tr_task_expire","from":"st_approval","to":"st_queued"},{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"FINISH","tr":"tr_task_finish","from":"st_planning","to":"st_done"}],"invs":["inv_outbound_needs_your_yes"]},{"id":"sc_action_fails","name":"An approved send fails","given":"You approved a send","when":"Sending fails","then":"The task reports it, and trying again needs a new yes","screen":"default","path":"tr_task_start,tr_task_propose,tr_task_allow_outbound,tr_task_approve,tr_task_send,tr_task_action_failed,tr_task_ask","events":"START, PROPOSE, JEV_ALLOW [outbound], APPROVE [signed], SEND, ACTION_FAILED, ASK","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"PROPOSE","tr":"tr_task_propose","from":"st_planning","to":"st_checking"},{"event":"JEV_ALLOW","tr":"tr_task_allow_outbound","from":"st_checking","to":"st_approval"},{"event":"APPROVE","tr":"tr_task_approve","from":"st_approval","to":"st_approved"},{"event":"SEND","tr":"tr_task_send","from":"st_approved","to":"st_executing"},{"event":"ACTION_FAILED","tr":"tr_task_action_failed","from":"st_executing","to":"st_planning"},{"event":"ASK","tr":"tr_task_ask","from":"st_planning","to":"st_question"}],"invs":["inv_outbound_needs_your_yes"]},{"id":"sc_unattended_outbound","name":"A scheduled run reaches a send","given":"A routine runs with no one there","when":"Its work needs to send something","then":"The send becomes the task's question, and nothing goes out","screen":"default","path":"tr_task_start,tr_task_propose,tr_task_allow_outbound","events":"START, PROPOSE, JEV_ALLOW [outbound]","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"PROPOSE","tr":"tr_task_propose","from":"st_planning","to":"st_checking"},{"event":"JEV_ALLOW","tr":"tr_task_allow_outbound","from":"st_checking","to":"st_approval"}],"invs":["inv_outbound_needs_your_yes"]}]},"cuj_long_running":{"name":"A task runs for days in short turns","area":"tasks","scenarios":[{"id":"sc_wait_and_resume","name":"Wait on someone, then pick up","given":"A task needs a reply from someone else","when":"The reply arrives","then":"It goes back in the queue and picks up from its notes","screen":"default","path":"tr_task_start,tr_task_propose,tr_task_allow_read,tr_task_read_done,tr_task_wait,tr_task_woke,tr_task_start,tr_task_finish","events":"START, PROPOSE, JEV_ALLOW [!outbound], TOOL_DONE, WAIT, WOKE, START, FINISH","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"PROPOSE","tr":"tr_task_propose","from":"st_planning","to":"st_checking"},{"event":"JEV_ALLOW","tr":"tr_task_allow_read","from":"st_checking","to":"st_acting"},{"event":"TOOL_DONE","tr":"tr_task_read_done","from":"st_acting","to":"st_planning"},{"event":"WAIT","tr":"tr_task_wait","from":"st_planning","to":"st_waiting"},{"event":"WOKE","tr":"tr_task_woke","from":"st_waiting","to":"st_queued"},{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"FINISH","tr":"tr_task_finish","from":"st_planning","to":"st_done"}],"invs":[]},{"id":"sc_question","name":"Ask you a question","given":"Only you can answer something","when":"You reply","then":"The task carries on","screen":"default","path":"tr_task_start,tr_task_ask,tr_task_reply,tr_task_start,tr_task_finish","events":"START, ASK, REPLY, START, FINISH","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"ASK","tr":"tr_task_ask","from":"st_planning","to":"st_question"},{"event":"REPLY","tr":"tr_task_reply","from":"st_question","to":"st_queued"},{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"FINISH","tr":"tr_task_finish","from":"st_planning","to":"st_done"}],"invs":[]},{"id":"sc_yield_and_bump","name":"Yield the turn, then you bump it","given":"A long task ends its turn","when":"You move it up the queue","then":"It runs next","screen":"default","path":"tr_task_start,tr_task_yield,tr_task_bump,tr_task_start,tr_task_finish","events":"START, YIELD, BUMP, START, FINISH","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"YIELD","tr":"tr_task_yield","from":"st_planning","to":"st_queued"},{"event":"BUMP","tr":"tr_task_bump","from":"st_queued","to":"st_queued"},{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"FINISH","tr":"tr_task_finish","from":"st_planning","to":"st_done"}],"invs":[]},{"id":"sc_cancel_task","name":"Cancel a task","given":"A task is working","when":"You cancel it","then":"It stops","screen":"default","path":"tr_task_start,tr_task_cancel","events":"START, CANCEL","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"CANCEL","tr":"tr_task_cancel","from":"st_planning","to":"st_cancelled"}],"invs":[]},{"id":"sc_task_fails","name":"A task can't go on","given":"A task hits an error it can't recover from","when":"It fails","then":"It posts the blocker in its thread","screen":"default","path":"tr_task_start,tr_task_fail","events":"START, FAIL","steps":[{"event":"START","tr":"tr_task_start","from":"st_queued","to":"st_planning"},{"event":"FAIL","tr":"tr_task_fail","from":"st_planning","to":"st_failed"}],"invs":[]}]},"cuj_checkins":{"name":"It checks in only when something needs you","area":"checkins","scenarios":[{"id":"sc_heartbeat_skipped","name":"The router skips a heartbeat","given":"It's a heartbeat in check-in hours","when":"The router says it's not worth the big model","then":"Nothing is posted","screen":"default","path":"tr_ci_tick,tr_ci_not_worth_it","events":"TICK, ROUTE [!worth_it]","steps":[{"event":"TICK","tr":"tr_ci_tick","from":"st_idle","to":"st_routing"},{"event":"ROUTE","tr":"tr_ci_not_worth_it","from":"st_routing","to":"st_idle"}],"invs":[]},{"id":"sc_heartbeat_nothing","name":"Nothing needs you","given":"The big model looks over mail, calendar and tasks","when":"Nothing needs you","then":"It stays quiet","screen":"default","path":"tr_ci_tick,tr_ci_worth_it,tr_ci_nothing","events":"TICK, ROUTE [worth_it], REVIEWED [!needs_you]","steps":[{"event":"TICK","tr":"tr_ci_tick","from":"st_idle","to":"st_routing"},{"event":"ROUTE","tr":"tr_ci_worth_it","from":"st_routing","to":"st_reviewing"},{"event":"REVIEWED","tr":"tr_ci_nothing","from":"st_reviewing","to":"st_idle"}],"invs":[]},{"id":"sc_heartbeat_post","name":"Something needs you","given":"The big model looks over mail, calendar and tasks","when":"Something needs you","then":"It posts one check-in in the channel","screen":"default","path":"tr_ci_tick,tr_ci_worth_it,tr_ci_post","events":"TICK, ROUTE [worth_it], REVIEWED [needs_you]","steps":[{"event":"TICK","tr":"tr_ci_tick","from":"st_idle","to":"st_routing"},{"event":"ROUTE","tr":"tr_ci_worth_it","from":"st_routing","to":"st_reviewing"},{"event":"REVIEWED","tr":"tr_ci_post","from":"st_reviewing","to":"st_idle"}],"invs":["inv_one_checkin_per_heartbeat"]},{"id":"sc_quiet_hold_then_brief","name":"Found at night, told in the brief","given":"It's quiet hours","when":"A scheduled run finds something that needs you","then":"The post waits for the 7 AM brief","screen":"default","path":"tr_ci_quiet_start,tr_ci_quiet_run,tr_ci_hold,tr_ci_brief,tr_ci_brief_posted","events":"QUIET_START, RUN, REVIEWED [needs_you], BRIEF, POSTED","steps":[{"event":"QUIET_START","tr":"tr_ci_quiet_start","from":"st_idle","to":"st_resting"},{"event":"RUN","tr":"tr_ci_quiet_run","from":"st_resting","to":"st_reviewing_quiet"},{"event":"REVIEWED","tr":"tr_ci_hold","from":"st_reviewing_quiet","to":"st_resting"},{"event":"BRIEF","tr":"tr_ci_brief","from":"st_resting","to":"st_briefing"},{"event":"POSTED","tr":"tr_ci_brief_posted","from":"st_briefing","to":"st_idle"}],"invs":["inv_one_checkin_per_heartbeat"]},{"id":"sc_quiet_nothing","name":"A quiet night","given":"It's quiet hours","when":"A scheduled run finds nothing","then":"Nothing is held","screen":"default","path":"tr_ci_quiet_start,tr_ci_quiet_run,tr_ci_quiet_nothing","events":"QUIET_START, RUN, REVIEWED [!needs_you]","steps":[{"event":"QUIET_START","tr":"tr_ci_quiet_start","from":"st_idle","to":"st_resting"},{"event":"RUN","tr":"tr_ci_quiet_run","from":"st_resting","to":"st_reviewing_quiet"},{"event":"REVIEWED","tr":"tr_ci_quiet_nothing","from":"st_reviewing_quiet","to":"st_resting"}],"invs":[]}]},"cuj_schedules":{"name":"You set reminders, routines and watches in your own words","area":"schedules","scenarios":[{"id":"sc_reminder","name":"A reminder fires once","given":"You set a reminder","when":"Its time comes","then":"It runs once and finishes","screen":"default","path":"tr_sched_fire,tr_sched_once","events":"FIRE, RAN [!repeats]","steps":[{"event":"FIRE","tr":"tr_sched_fire","from":"st_armed","to":"st_sched_running"},{"event":"RAN","tr":"tr_sched_once","from":"st_sched_running","to":"st_sched_finished"}],"invs":[]},{"id":"sc_routine","name":"A routine repeats","given":"You set a Monday preview of the week","when":"Two Mondays pass","then":"It ran twice and is still set","screen":"default","path":"tr_sched_fire,tr_sched_again,tr_sched_fire,tr_sched_again","events":"FIRE, RAN [repeats], FIRE, RAN [repeats]","steps":[{"event":"FIRE","tr":"tr_sched_fire","from":"st_armed","to":"st_sched_running"},{"event":"RAN","tr":"tr_sched_again","from":"st_sched_running","to":"st_armed"},{"event":"FIRE","tr":"tr_sched_fire","from":"st_armed","to":"st_sched_running"},{"event":"RAN","tr":"tr_sched_again","from":"st_sched_running","to":"st_armed"}],"invs":[]},{"id":"sc_watch","name":"A watch stops when its condition is met","given":"You set a watch on a reply","when":"The second check finds it","then":"It tells you and stops","screen":"default","path":"tr_sched_fire,tr_sched_again,tr_sched_fire,tr_sched_met","events":"FIRE, RAN [repeats], FIRE, CONDITION_MET","steps":[{"event":"FIRE","tr":"tr_sched_fire","from":"st_armed","to":"st_sched_running"},{"event":"RAN","tr":"tr_sched_again","from":"st_sched_running","to":"st_armed"},{"event":"FIRE","tr":"tr_sched_fire","from":"st_armed","to":"st_sched_running"},{"event":"CONDITION_MET","tr":"tr_sched_met","from":"st_sched_running","to":"st_sched_finished"}],"invs":[]},{"id":"sc_cancel_schedule","name":"Cancel a schedule","given":"A routine is set","when":"You cancel it","then":"It never runs again","screen":"default","path":"tr_sched_cancel","events":"CANCEL","steps":[{"event":"CANCEL","tr":"tr_sched_cancel","from":"st_armed","to":"st_sched_cancelled"}],"invs":["inv_schedule_can_always_stop"]}]},"cuj_memory":{"name":"Memory you can read, fix and make it forget","area":"memory","scenarios":[{"id":"sc_memory_lifecycle","name":"Condensed, fixed, then forgotten","given":"Today's note mentions something worth keeping","when":"The nightly pass condenses it, you fix it, then tell it to forget","then":"The file is deleted and the index rebuilt","screen":"default","path":"tr_mem_condense,tr_mem_edit,tr_mem_forget","events":"CONDENSE, EDIT, FORGET","steps":[{"event":"CONDENSE","tr":"tr_mem_condense","from":"st_daily_note","to":"st_fact"},{"event":"EDIT","tr":"tr_mem_edit","from":"st_fact","to":"st_fact"},{"event":"FORGET","tr":"tr_mem_forget","from":"st_fact","to":"st_forgotten"}],"invs":["inv_memory_can_always_forget"]},{"id":"sc_forget_note","name":"Forget a daily note","given":"A daily note holds something you don't want kept","when":"You tell it to forget","then":"It's gone before the nightly pass","screen":"default","path":"tr_mem_forget","events":"FORGET","steps":[{"event":"FORGET","tr":"tr_mem_forget","from":"st_daily_note","to":"st_forgotten"}],"invs":["inv_memory_can_always_forget"]}]}};
+const screens = [{"id":"screen_thread","name":"Thread","description":"A task page — the conversation with its status, steps, approval and question cards","inferred":false,"components":[{"id":"comp_status_chip","name":"Status chip","description":"A thread's live status — queued, working, needs you, waiting, done, failed, cancelled","wireframeHtml":"<div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Status</span></div>\n"},{"id":"comp_step_log","name":"Step log","description":"The agent's steps, one collapsed line each","wireframeHtml":"<div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Next step</div></div>\n"},{"id":"comp_approval_card","name":"Approval card","description":"The exact action, a preview and expiry, with Approve, Edit and Deny","wireframeHtml":"<div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n"},{"id":"comp_question_card","name":"Question card","description":"A question only you can answer","wireframeHtml":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n"}]},{"id":"screen_channel","name":"Channel","description":"A channel's thread list, with check-in posts from the agent","inferred":false,"components":[{"id":"comp_checkin_post","name":"Check-in post","description":"The agent's post in a channel when something needs you, or the morning brief","wireframeHtml":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Zach's agent</div><div style=\"margin:6px 0\">The dentist moved Thursday to 3 PM.</div></div>\n"}]},{"id":"screen_schedules","name":"Reminders, routines and watches","description":"Where you set and see scheduled tasks","inferred":false,"components":[{"id":"comp_schedule_row","name":"Schedule row","description":"One reminder, routine or watch with its schedule and prompt","wireframeHtml":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Monday preview of the week</div><div style=\"margin:6px 0\">Routine · Mondays 8 AM</div></div>\n"}]},{"id":"screen_memory","name":"Memory tab","description":"A channel's memory entries, editable and deletable","inferred":false,"components":[{"id":"comp_memory_entry","name":"Memory entry","description":"A fact, rule or open loop, with its source and date","wireframeHtml":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Plumber</div><div style=\"margin:6px 0\">Prefers mornings · from mail, Nov 28</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Forget</span></div></div>\n"}]}];
+const transitions = [{"id":"tr_task_start","from":"st_queued","to":"st_working","action":"START"},{"id":"tr_task_bump","from":"st_queued","to":"st_queued","action":"BUMP (moves up the queue)"},{"id":"tr_task_propose","from":"st_planning","to":"st_checking","action":"PROPOSE"},{"id":"tr_task_allow_read","from":"st_checking","to":"st_acting","action":"JEV_ALLOW"},{"id":"tr_task_allow_outbound","from":"st_checking","to":"st_approval","action":"JEV_ALLOW"},{"id":"tr_task_jev_deny","from":"st_checking","to":"st_planning","action":"JEV_DENY"},{"id":"tr_task_read_done","from":"st_acting","to":"st_planning","action":"TOOL_DONE"},{"id":"tr_task_finish","from":"st_planning","to":"st_done","action":"FINISH"},{"id":"tr_task_ask","from":"st_planning","to":"st_question","action":"ASK"},{"id":"tr_task_wait","from":"st_planning","to":"st_waiting","action":"WAIT"},{"id":"tr_task_yield","from":"st_planning","to":"st_queued","action":"YIELD (turn ends, next task runs)"},{"id":"tr_task_woke","from":"st_waiting","to":"st_queued","action":"WOKE"},{"id":"tr_task_reply","from":"st_question","to":"st_queued","action":"REPLY"},{"id":"tr_task_approve","from":"st_approval","to":"st_approved","action":"APPROVE"},{"id":"tr_task_approve_unsigned","from":"st_approval","to":"st_approval","action":"APPROVE (not signed by your device: ignored)"},{"id":"tr_task_edit","from":"st_approval","to":"st_checking","action":"EDIT"},{"id":"tr_task_deny","from":"st_approval","to":"st_queued","action":"DENY"},{"id":"tr_task_expire","from":"st_approval","to":"st_queued","action":"EXPIRE"},{"id":"tr_task_send","from":"st_approved","to":"st_executing","action":"SEND"},{"id":"tr_task_buy","from":"st_approved","to":"st_executing","action":"BUY"},{"id":"tr_task_book","from":"st_approved","to":"st_executing","action":"BOOK"},{"id":"tr_task_post","from":"st_approved","to":"st_executing","action":"POST"},{"id":"tr_task_action_done","from":"st_executing","to":"st_planning","action":"ACTION_DONE"},{"id":"tr_task_action_failed","from":"st_executing","to":"st_planning","action":"ACTION_FAILED"},{"id":"tr_task_fail","from":"st_working","to":"st_failed","action":"FAIL"},{"id":"tr_task_cancel","from":"st_open","to":"st_cancelled","action":"CANCEL"},{"id":"tr_ci_tick","from":"st_idle","to":"st_routing","action":"TICK (every 30 minutes)"},{"id":"tr_ci_worth_it","from":"st_routing","to":"st_reviewing","action":"ROUTE"},{"id":"tr_ci_not_worth_it","from":"st_routing","to":"st_idle","action":"ROUTE"},{"id":"tr_ci_post","from":"st_reviewing","to":"st_idle","action":"REVIEWED"},{"id":"tr_ci_nothing","from":"st_reviewing","to":"st_idle","action":"REVIEWED"},{"id":"tr_ci_quiet_start","from":"st_awake","to":"st_quiet","action":"QUIET_START (10 PM)"},{"id":"tr_ci_quiet_run","from":"st_resting","to":"st_reviewing_quiet","action":"RUN (a scheduled run in quiet hours)"},{"id":"tr_ci_hold","from":"st_reviewing_quiet","to":"st_resting","action":"REVIEWED"},{"id":"tr_ci_quiet_nothing","from":"st_reviewing_quiet","to":"st_resting","action":"REVIEWED"},{"id":"tr_ci_brief","from":"st_resting","to":"st_briefing","action":"BRIEF (7 AM)"},{"id":"tr_ci_brief_posted","from":"st_briefing","to":"st_idle","action":"POSTED"},{"id":"tr_sched_fire","from":"st_armed","to":"st_sched_running","action":"FIRE"},{"id":"tr_sched_again","from":"st_sched_running","to":"st_armed","action":"RAN (a routine, or a watch not met yet)"},{"id":"tr_sched_once","from":"st_sched_running","to":"st_sched_finished","action":"RAN (a reminder fires once)"},{"id":"tr_sched_met","from":"st_sched_running","to":"st_sched_finished","action":"CONDITION_MET (a watch stops)"},{"id":"tr_sched_cancel","from":"st_active","to":"st_sched_cancelled","action":"CANCEL"},{"id":"tr_mem_condense","from":"st_daily_note","to":"st_fact","action":"CONDENSE (nightly pass)"},{"id":"tr_mem_edit","from":"st_fact","to":"st_fact","action":"EDIT (you fix it)"},{"id":"tr_mem_forget","from":"st_kept","to":"st_forgotten","action":"FORGET"}];
+const screenHtmlMap = {"screen_thread":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Status</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Next step</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","screen_channel":"<div class=\"comp-box\" data-comp-id=\"comp_checkin_post\" data-trigger=\"comp_checkin_post\"><div class=\"comp-label\">comp_checkin_post</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Zach's agent</div><div style=\"margin:6px 0\">The dentist moved Thursday to 3 PM.</div></div>\n</div>","screen_schedules":"<div class=\"comp-box\" data-comp-id=\"comp_schedule_row\" data-trigger=\"comp_schedule_row\"><div class=\"comp-label\">comp_schedule_row</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Monday preview of the week</div><div style=\"margin:6px 0\">Routine · Mondays 8 AM</div></div>\n</div>","screen_memory":"<div class=\"comp-box\" data-comp-id=\"comp_memory_entry\" data-trigger=\"comp_memory_entry\"><div class=\"comp-label\">comp_memory_entry</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Plumber</div><div style=\"margin:6px 0\">Prefers mornings · from mail, Nov 28</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Forget</span></div></div>\n</div>"};
+const variantHtmlMap = {"comp_approval_card--approved":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Approved on your phone. Queued to send.</div></div>\n","comp_approval_card--ready":"<div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.<div style=\"color:var(--hint);font-size:12px\">Expires in 2 hours</div></div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n","comp_approval_card--running":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Sending from your Fastmail…</div></div>\n","comp_checkin_post--brief":"<div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Morning brief, 7 AM</div><div style=\"margin:6px 0\">2 things need you today.<div>• The dentist moved Thursday to 3 PM</div><div>• The plumber replied about Tuesday</div></div></div>\n","comp_checkin_post--held":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)\"><div style=\"font-weight:600\">Held for the brief</div><div style=\"margin:6px 0\">1 thing found overnight</div></div>\n","comp_checkin_post--none":"<div style=\"padding:8px;color:var(--hint)\">No new post</div>\n","comp_memory_entry--daily":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Nov 28 daily note</div><div style=\"margin:6px 0\">The plumber prefers mornings.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Forget</span></div></div>\n","comp_memory_entry--fact":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Plumber</div><div style=\"margin:6px 0\">Prefers mornings · from mail, Nov 28</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Forget</span></div></div>\n","comp_memory_entry--forgotten":"<div style=\"padding:8px;color:var(--hint)\">Forgotten. The file is deleted and the index rebuilt.</div>\n","comp_question_card--asked":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n","comp_schedule_row--armed":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Monday preview of the week</div><div style=\"margin:6px 0\">Routine · next run Mon 8 AM</div></div>\n","comp_schedule_row--cancelled":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)\"><div style=\"font-weight:600\">Monday preview of the week</div><div style=\"margin:6px 0\">Cancelled</div></div>\n","comp_schedule_row--finished":"<div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)\"><div style=\"font-weight:600\">Watch: the plumber's reply</div><div style=\"margin:6px 0\">Finished · reply came in</div></div>\n","comp_schedule_row--running":"<div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Monday preview of the week</div><div style=\"margin:6px 0\">Running now</div></div>\n","comp_status_chip--cancelled":"<div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Cancelled</span></div>\n","comp_status_chip--done":"<div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Done</span></div>\n","comp_status_chip--failed":"<div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Failed</span></div>\n","comp_status_chip--needs_you":"<div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px\">Needs you</span></div>\n","comp_status_chip--queued":"<div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Queued, 2 ahead</span></div>\n","comp_status_chip--waiting":"<div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Waiting on the plumber</span></div>\n","comp_status_chip--working":"<div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px\">Working</span></div>\n","comp_step_log--checking":"<div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div>✓ Planned: reply to the plumber</div><div style=\"color:var(--hint)\">⋯ Jev is checking the action</div></div>\n","comp_step_log--running":"<div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Searching your calendar</div></div>\n","comp_step_log--thinking":"<div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Planning the next step</div></div>\n"};
+const screenStates = [{"id":"st_open","screen":"","componentStates":{},"kind":"compound"},{"id":"st_queued","screen":"screen_thread","componentStates":{"comp_status_chip":"queued"},"parent":"st_open","kind":"atomic"},{"id":"st_working","screen":"","componentStates":{},"parent":"st_open","kind":"compound"},{"id":"st_planning","screen":"screen_thread","componentStates":{"comp_status_chip":"working","comp_step_log":"thinking"},"parent":"st_working","kind":"atomic"},{"id":"st_checking","screen":"screen_thread","componentStates":{"comp_status_chip":"working","comp_step_log":"checking"},"parent":"st_working","kind":"atomic"},{"id":"st_acting","screen":"screen_thread","componentStates":{"comp_status_chip":"working","comp_step_log":"running"},"parent":"st_working","kind":"atomic"},{"id":"st_executing","screen":"screen_thread","componentStates":{"comp_status_chip":"working","comp_approval_card":"running"},"parent":"st_working","kind":"atomic"},{"id":"st_needs_you","screen":"","componentStates":{},"parent":"st_open","kind":"compound"},{"id":"st_approval","screen":"screen_thread","componentStates":{"comp_status_chip":"needs_you","comp_approval_card":"ready"},"parent":"st_needs_you","kind":"atomic"},{"id":"st_question","screen":"screen_thread","componentStates":{"comp_status_chip":"needs_you","comp_question_card":"asked"},"parent":"st_needs_you","kind":"atomic"},{"id":"st_approved","screen":"screen_thread","componentStates":{"comp_status_chip":"queued","comp_approval_card":"approved"},"parent":"st_open","kind":"atomic"},{"id":"st_waiting","screen":"screen_thread","componentStates":{"comp_status_chip":"waiting"},"parent":"st_open","kind":"atomic"},{"id":"st_done","screen":"screen_thread","componentStates":{"comp_status_chip":"done"},"kind":"final"},{"id":"st_failed","screen":"screen_thread","componentStates":{"comp_status_chip":"failed"},"kind":"final"},{"id":"st_cancelled","screen":"screen_thread","componentStates":{"comp_status_chip":"cancelled"},"kind":"final"},{"id":"st_awake","screen":"","componentStates":{},"kind":"compound"},{"id":"st_idle","screen":"screen_channel","componentStates":{"comp_checkin_post":"none"},"parent":"st_awake","kind":"atomic"},{"id":"st_routing","screen":"screen_channel","componentStates":{"comp_checkin_post":"none"},"parent":"st_awake","kind":"atomic"},{"id":"st_reviewing","screen":"screen_channel","componentStates":{"comp_checkin_post":"none"},"parent":"st_awake","kind":"atomic"},{"id":"st_quiet","screen":"","componentStates":{},"kind":"compound"},{"id":"st_resting","screen":"screen_channel","componentStates":{"comp_checkin_post":"held"},"parent":"st_quiet","kind":"atomic"},{"id":"st_reviewing_quiet","screen":"screen_channel","componentStates":{"comp_checkin_post":"held"},"parent":"st_quiet","kind":"atomic"},{"id":"st_briefing","screen":"screen_channel","componentStates":{"comp_checkin_post":"brief"},"parent":"st_quiet","kind":"atomic"},{"id":"st_active","screen":"","componentStates":{},"kind":"compound"},{"id":"st_armed","screen":"screen_schedules","componentStates":{"comp_schedule_row":"armed"},"parent":"st_active","kind":"atomic"},{"id":"st_sched_running","screen":"screen_schedules","componentStates":{"comp_schedule_row":"running"},"parent":"st_active","kind":"atomic"},{"id":"st_sched_finished","screen":"screen_schedules","componentStates":{"comp_schedule_row":"finished"},"kind":"final"},{"id":"st_sched_cancelled","screen":"screen_schedules","componentStates":{"comp_schedule_row":"cancelled"},"kind":"final"},{"id":"st_kept","screen":"","componentStates":{},"kind":"compound"},{"id":"st_daily_note","screen":"screen_memory","componentStates":{"comp_memory_entry":"daily"},"parent":"st_kept","kind":"atomic"},{"id":"st_fact","screen":"screen_memory","componentStates":{"comp_memory_entry":"fact"},"parent":"st_kept","kind":"atomic"},{"id":"st_forgotten","screen":"screen_memory","componentStates":{"comp_memory_entry":"forgotten"},"kind":"final"}];
+const stateHtmlMap = {"st_open":"<div style=\"text-align:center;padding:40px 0;color:var(--hint);font-size:12px;\">st_open</div>","st_queued":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Queued, 2 ahead</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Next step</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","st_working":"<div style=\"text-align:center;padding:40px 0;color:var(--hint);font-size:12px;\">st_working</div>","st_planning":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px\">Working</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Planning the next step</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","st_checking":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px\">Working</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div>✓ Planned: reply to the plumber</div><div style=\"color:var(--hint)\">⋯ Jev is checking the action</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","st_acting":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px\">Working</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Searching your calendar</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","st_executing":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px\">Working</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Next step</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Sending from your Fastmail…</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","st_needs_you":"<div style=\"text-align:center;padding:40px 0;color:var(--hint);font-size:12px;\">st_needs_you</div>","st_approval":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px\">Needs you</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Next step</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.<div style=\"color:var(--hint);font-size:12px\">Expires in 2 hours</div></div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","st_question":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px\">Needs you</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Next step</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","st_approved":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Queued, 2 ahead</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Next step</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Approved on your phone. Queued to send.</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","st_waiting":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Waiting on the plumber</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Next step</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","st_done":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Done</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Next step</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","st_failed":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Failed</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Next step</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","st_cancelled":"<div class=\"comp-box\" data-comp-id=\"comp_status_chip\" data-trigger=\"comp_status_chip\"><div class=\"comp-label\">comp_status_chip</div><div style=\"display:flex;justify-content:space-between;align-items:center;padding:8px\"><div style=\"font-weight:600\">Reply to the plumber about Tuesday</div><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px\">Cancelled</span></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_step_log\" data-trigger=\"comp_step_log\"><div class=\"comp-label\">comp_step_log</div><div style=\"padding:8px;font-size:13px\"><div>✓ Read 4 emails</div><div style=\"color:var(--hint)\">⋯ Next step</div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_approval_card\" data-trigger=\"comp_approval_card\"><div class=\"comp-label\">comp_approval_card</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Send reply to the plumber</div><div style=\"margin:6px 0\">Tuesday at 10 works for me.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Approve</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Deny</span></div></div>\n</div><div class=\"comp-box\" data-comp-id=\"comp_question_card\" data-trigger=\"comp_question_card\"><div class=\"comp-label\">comp_question_card</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Question</div><div style=\"margin:6px 0\">Which address should the plumber come to?</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Reply</span></div></div>\n</div>","st_awake":"<div style=\"text-align:center;padding:40px 0;color:var(--hint);font-size:12px;\">st_awake</div>","st_idle":"<div class=\"comp-box\" data-comp-id=\"comp_checkin_post\" data-trigger=\"comp_checkin_post\"><div class=\"comp-label\">comp_checkin_post</div><div style=\"padding:8px;color:var(--hint)\">No new post</div>\n</div>","st_routing":"<div class=\"comp-box\" data-comp-id=\"comp_checkin_post\" data-trigger=\"comp_checkin_post\"><div class=\"comp-label\">comp_checkin_post</div><div style=\"padding:8px;color:var(--hint)\">No new post</div>\n</div>","st_reviewing":"<div class=\"comp-box\" data-comp-id=\"comp_checkin_post\" data-trigger=\"comp_checkin_post\"><div class=\"comp-label\">comp_checkin_post</div><div style=\"padding:8px;color:var(--hint)\">No new post</div>\n</div>","st_quiet":"<div style=\"text-align:center;padding:40px 0;color:var(--hint);font-size:12px;\">st_quiet</div>","st_resting":"<div class=\"comp-box\" data-comp-id=\"comp_checkin_post\" data-trigger=\"comp_checkin_post\"><div class=\"comp-label\">comp_checkin_post</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)\"><div style=\"font-weight:600\">Held for the brief</div><div style=\"margin:6px 0\">1 thing found overnight</div></div>\n</div>","st_reviewing_quiet":"<div class=\"comp-box\" data-comp-id=\"comp_checkin_post\" data-trigger=\"comp_checkin_post\"><div class=\"comp-label\">comp_checkin_post</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)\"><div style=\"font-weight:600\">Held for the brief</div><div style=\"margin:6px 0\">1 thing found overnight</div></div>\n</div>","st_briefing":"<div class=\"comp-box\" data-comp-id=\"comp_checkin_post\" data-trigger=\"comp_checkin_post\"><div class=\"comp-label\">comp_checkin_post</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Morning brief, 7 AM</div><div style=\"margin:6px 0\">2 things need you today.<div>• The dentist moved Thursday to 3 PM</div><div>• The plumber replied about Tuesday</div></div></div>\n</div>","st_active":"<div style=\"text-align:center;padding:40px 0;color:var(--hint);font-size:12px;\">st_active</div>","st_armed":"<div class=\"comp-box\" data-comp-id=\"comp_schedule_row\" data-trigger=\"comp_schedule_row\"><div class=\"comp-label\">comp_schedule_row</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Monday preview of the week</div><div style=\"margin:6px 0\">Routine · next run Mon 8 AM</div></div>\n</div>","st_sched_running":"<div class=\"comp-box\" data-comp-id=\"comp_schedule_row\" data-trigger=\"comp_schedule_row\"><div class=\"comp-label\">comp_schedule_row</div><div style=\"border:1px solid var(--accent);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Monday preview of the week</div><div style=\"margin:6px 0\">Running now</div></div>\n</div>","st_sched_finished":"<div class=\"comp-box\" data-comp-id=\"comp_schedule_row\" data-trigger=\"comp_schedule_row\"><div class=\"comp-label\">comp_schedule_row</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)\"><div style=\"font-weight:600\">Watch: the plumber's reply</div><div style=\"margin:6px 0\">Finished · reply came in</div></div>\n</div>","st_sched_cancelled":"<div class=\"comp-box\" data-comp-id=\"comp_schedule_row\" data-trigger=\"comp_schedule_row\"><div class=\"comp-label\">comp_schedule_row</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px;color:var(--hint)\"><div style=\"font-weight:600\">Monday preview of the week</div><div style=\"margin:6px 0\">Cancelled</div></div>\n</div>","st_kept":"<div style=\"text-align:center;padding:40px 0;color:var(--hint);font-size:12px;\">st_kept</div>","st_daily_note":"<div class=\"comp-box\" data-comp-id=\"comp_memory_entry\" data-trigger=\"comp_memory_entry\"><div class=\"comp-label\">comp_memory_entry</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Nov 28 daily note</div><div style=\"margin:6px 0\">The plumber prefers mornings.</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Forget</span></div></div>\n</div>","st_fact":"<div class=\"comp-box\" data-comp-id=\"comp_memory_entry\" data-trigger=\"comp_memory_entry\"><div class=\"comp-label\">comp_memory_entry</div><div style=\"border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px\"><div style=\"font-weight:600\">Plumber</div><div style=\"margin:6px 0\">Prefers mornings · from mail, Nov 28</div><div style=\"display:flex;gap:6px\"><span style=\"background:var(--accent);color:#fff;border-radius:6px;padding:3px 8px\">Edit</span><span style=\"border:1px solid var(--bd);border-radius:6px;padding:3px 8px\">Forget</span></div></div>\n</div>","st_forgotten":"<div class=\"comp-box\" data-comp-id=\"comp_memory_entry\" data-trigger=\"comp_memory_entry\"><div class=\"comp-label\">comp_memory_entry</div><div style=\"padding:8px;color:var(--hint)\">Forgotten. The file is deleted and the index rebuilt.</div>\n</div>"};
+const stateNavMap = {"st_open":"","st_queued":"","st_working":"","st_planning":"","st_checking":"","st_acting":"","st_executing":"","st_needs_you":"","st_approval":"","st_question":"","st_approved":"","st_waiting":"","st_done":"","st_failed":"","st_cancelled":"","st_awake":"","st_idle":"","st_routing":"","st_reviewing":"","st_quiet":"","st_resting":"","st_reviewing_quiet":"","st_briefing":"","st_active":"","st_armed":"","st_sched_running":"","st_sched_finished":"","st_sched_cancelled":"","st_kept":"","st_daily_note":"","st_fact":"","st_forgotten":""};
+const hasGraphEntities = true;
+const cujGraphs = [{"cujId":"cuj_reads","stateIds":["st_queued","st_working","st_planning","st_checking","st_acting","st_done","st_open"],"transitionIds":["tr_task_start","tr_task_propose","tr_task_allow_read","tr_task_read_done","tr_task_finish","tr_task_jev_deny"]},{"cujId":"cuj_outbound","stateIds":["st_queued","st_working","st_planning","st_checking","st_approval","st_approved","st_executing","st_done","st_question","st_open","st_needs_you"],"transitionIds":["tr_task_start","tr_task_propose","tr_task_allow_outbound","tr_task_approve","tr_task_send","tr_task_action_done","tr_task_finish","tr_task_buy","tr_task_book","tr_task_edit","tr_task_post","tr_task_approve_unsigned","tr_task_deny","tr_task_expire","tr_task_action_failed","tr_task_ask"]},{"cujId":"cuj_long_running","stateIds":["st_queued","st_working","st_planning","st_checking","st_acting","st_waiting","st_done","st_question","st_open","st_cancelled","st_failed","st_needs_you"],"transitionIds":["tr_task_start","tr_task_propose","tr_task_allow_read","tr_task_read_done","tr_task_wait","tr_task_woke","tr_task_finish","tr_task_ask","tr_task_reply","tr_task_yield","tr_task_bump","tr_task_cancel","tr_task_fail"]},{"cujId":"cuj_checkins","stateIds":["st_idle","st_routing","st_reviewing","st_awake","st_quiet","st_resting","st_reviewing_quiet","st_briefing"],"transitionIds":["tr_ci_tick","tr_ci_not_worth_it","tr_ci_worth_it","tr_ci_nothing","tr_ci_post","tr_ci_quiet_start","tr_ci_quiet_run","tr_ci_hold","tr_ci_brief","tr_ci_brief_posted","tr_ci_quiet_nothing"]},{"cujId":"cuj_schedules","stateIds":["st_armed","st_sched_running","st_sched_finished","st_active","st_sched_cancelled"],"transitionIds":["tr_sched_fire","tr_sched_once","tr_sched_again","tr_sched_met","tr_sched_cancel"]},{"cujId":"cuj_memory","stateIds":["st_daily_note","st_fact","st_kept","st_forgotten"],"transitionIds":["tr_mem_condense","tr_mem_edit","tr_mem_forget"]}];
+const elkLayouts = {"cuj":{"cuj_reads":{"nodes":{"st_open":{"x":92,"y":92},"st_queued":{"x":124,"y":140},"st_working":{"x":422,"y":330},"st_planning":{"x":1102,"y":655},"st_checking":{"x":454,"y":497},"st_acting":{"x":783,"y":378},"st_done":{"x":1719,"y":655}},"edges":{"tr_task_start":{"id":"tr_task_start","d":"M344,378 L422,378","label":{"x":383,"y":389}},"tr_task_propose":{"id":"tr_task_propose","d":"M1102,1012 L1092,1012 L1092,904 L684,904 L684,854 L674,854","label":{"x":893,"y":915}},"tr_task_allow_read":{"id":"tr_task_allow_read","d":"M674,616 L783,616","label":{"x":733,"y":605}},"tr_task_jev_deny":{"id":"tr_task_jev_deny","d":"M674,735 L694,735 L694,893 L1102,893","label":{"x":893,"y":882}},"tr_task_read_done":{"id":"tr_task_read_done","d":"M1003,616 L1092,616 L1092,774 L1102,774","label":{"x":1052,"y":605}},"tr_task_finish":{"id":"tr_task_finish","d":"M1322,893 L1719,893","label":{"x":1557,"y":904}}}},"cuj_outbound":{"nodes":{"st_open":{"x":92,"y":92},"st_queued":{"x":860,"y":419},"st_working":{"x":1203,"y":914},"st_planning":{"x":1575,"y":962},"st_checking":{"x":1883,"y":1041},"st_executing":{"x":1235,"y":962},"st_needs_you":{"x":457,"y":470},"st_approval":{"x":500,"y":546},"st_question":{"x":500,"y":1042},"st_approved":{"x":124,"y":140},"st_done":{"x":2531,"y":792}},"edges":{"tr_task_start":{"id":"tr_task_start","d":"M1080,657 L1148,657 L1148,1352 L1203,1352","label":{"x":1119,"y":668}},"tr_task_propose":{"id":"tr_task_propose","d":"M1795,1200 L1883,1200","label":{"x":1839,"y":1211}},"tr_task_allow_outbound":{"id":"tr_task_allow_outbound","d":"M2103,1279 L2160,1279 L2160,1600 L432,1600 L432,784 L500,784","label":{"x":970,"y":1611}},"tr_task_finish":{"id":"tr_task_finish","d":"M1795,1081 L1805,1081 L1805,1030 L2207,1030 L2531,1030","label":{"x":2369,"y":1041}},"tr_task_ask":{"id":"tr_task_ask","d":"M1795,1319 L1805,1319 L1805,1527 L2150,1527 L2150,1570 L442,1570 L442,1280 L500,1280","label":{"x":970,"y":1581}},"tr_task_approve":{"id":"tr_task_approve","d":"M720,927 L777,927 L777,1560 L354,1560 L354,537 L344,537","label":{"x":398,"y":1571}},"tr_task_approve_unsigned":{"id":"tr_task_approve_unsigned","d":"M573,546 L573,536 L646,536 L646,546","label":{"x":610,"y":526}},"tr_task_edit":{"id":"tr_task_edit","d":"M720,832 L787,832 L787,1448 L1873,1448 L1873,1358 L1883,1358","label":{"x":970,"y":1459}},"tr_task_deny":{"id":"tr_task_deny","d":"M720,736 L860,736","label":{"x":819,"y":747}},"tr_task_expire":{"id":"tr_task_expire","d":"M720,641 L777,641 L777,578 L860,578","label":{"x":819,"y":567}},"tr_task_send":{"id":"tr_task_send","d":"M344,299 L354,299 L354,348 L1178,348 L1178,1152 L1235,1152","label":{"x":819,"y":359}},"tr_task_buy":{"id":"tr_task_buy","d":"M344,378 L1168,378 L1168,1247 L1235,1247","label":{"x":819,"y":389}},"tr_task_book":{"id":"tr_task_book","d":"M344,457 L354,457 L354,408 L1158,408 L1158,1342 L1235,1342","label":{"x":819,"y":419}},"tr_task_post":{"id":"tr_task_post","d":"M344,219 L364,219 L364,318 L1188,318 L1188,1057 L1235,1057","label":{"x":819,"y":329}},"tr_task_action_done":{"id":"tr_task_action_done","d":"M1455,1279 L1575,1279","label":{"x":1515,"y":1290}},"tr_task_action_failed":{"id":"tr_task_action_failed","d":"M1455,1120 L1575,1120","label":{"x":1515,"y":1109}}}},"cuj_long_running":{"nodes":{"st_open":{"x":92,"y":187},"st_queued":{"x":1580,"y":436},"st_working":{"x":134,"y":245},"st_planning":{"x":166,"y":293},"st_checking":{"x":514,"y":463},"st_acting":{"x":833,"y":384},"st_needs_you":{"x":1203,"y":341},"st_question":{"x":1235,"y":389},"st_waiting":{"x":1235,"y":917},"st_done":{"x":2160,"y":1165},"st_failed":{"x":2160,"y":92},"st_cancelled":{"x":2160,"y":628}},"edges":{"tr_task_start":{"id":"tr_task_start","d":"M1580,531 L1560,531 L1560,235 L124,235 L124,293 L134,293","label":{"x":1159,"y":246}},"tr_task_bump":{"id":"tr_task_bump","d":"M1654,436 L1654,426 L1727,426 L1727,436","label":{"x":1690,"y":416}},"tr_task_propose":{"id":"tr_task_propose","d":"M386,701 L514,701","label":{"x":470,"y":712}},"tr_task_allow_read":{"id":"tr_task_allow_read","d":"M734,701 L833,701","label":{"x":784,"y":712}},"tr_task_read_done":{"id":"tr_task_read_done","d":"M833,542 L823,542 L823,423 L436,423 L436,633 L386,633","label":{"x":624,"y":434}},"tr_task_finish":{"id":"tr_task_finish","d":"M386,497 L416,497 L416,362 L1110,362 L1110,1403 L1837,1403 L2160,1403","label":{"x":1999,"y":1414}},"tr_task_ask":{"id":"tr_task_ask","d":"M386,361 L396,361 L396,340 L1130,340 L1130,627 L1235,627","label":{"x":1159,"y":638}},"tr_task_wait":{"id":"tr_task_wait","d":"M386,429 L406,429 L406,351 L1120,351 L1120,1155 L1235,1155","label":{"x":1159,"y":1166}},"tr_task_yield":{"id":"tr_task_yield","d":"M386,565 L426,565 L426,373 L1100,373 L1100,1414 L1570,1414 L1570,817 L1580,817","label":{"x":1345,"y":1425}},"tr_task_woke":{"id":"tr_task_woke","d":"M1455,1155 L1560,1155 L1560,722 L1580,722","label":{"x":1531,"y":1166}},"tr_task_reply":{"id":"tr_task_reply","d":"M1455,627 L1580,627","label":{"x":1531,"y":638}},"tr_task_fail":{"id":"tr_task_fail","d":"M1085,330 L1837,330 L2160,330","label":{"x":1999,"y":341}},"tr_task_cancel":{"id":"tr_task_cancel","d":"M1832,340 L1847,340 L1847,866 L2160,866","label":{"x":1999,"y":877}}}},"cuj_checkins":{"nodes":{"st_awake":{"x":107,"y":92},"st_idle":{"x":453,"y":259},"st_routing":{"x":844,"y":180},"st_reviewing":{"x":139,"y":140},"st_quiet":{"x":1487,"y":578},"st_resting":{"x":1978,"y":626},"st_reviewing_quiet":{"x":1519,"y":626},"st_briefing":{"x":2313,"y":626}},"edges":{"tr_ci_tick":{"id":"tr_ci_tick","d":"M673,576 L834,576 L834,537 L844,537","label":{"x":758,"y":587}},"tr_ci_worth_it":{"id":"tr_ci_worth_it","d":"M844,299 L834,299 L834,238 L369,238 L369,259 L359,259","label":{"x":563,"y":227}},"tr_ci_not_worth_it":{"id":"tr_ci_not_worth_it","d":"M844,418 L673,418","label":{"x":758,"y":407}},"tr_ci_post":{"id":"tr_ci_post","d":"M359,497 L453,497","label":{"x":406,"y":508}},"tr_ci_nothing":{"id":"tr_ci_nothing","d":"M359,378 L453,378","label":{"x":406,"y":367}},"tr_ci_quiet_start":{"id":"tr_ci_quiet_start","d":"M1096,626 L1487,626","label":{"x":1292,"y":615}},"tr_ci_quiet_run":{"id":"tr_ci_quiet_run","d":"M1978,983 L1739,983","label":{"x":1859,"y":994}},"tr_ci_hold":{"id":"tr_ci_hold","d":"M1739,864 L1978,864","label":{"x":1859,"y":875}},"tr_ci_quiet_nothing":{"id":"tr_ci_quiet_nothing","d":"M1739,745 L1978,745","label":{"x":1859,"y":756}},"tr_ci_brief":{"id":"tr_ci_brief","d":"M2198,864 L2313,864","label":{"x":2255,"y":875}},"tr_ci_brief_posted":{"id":"tr_ci_brief_posted","d":"M2533,864 L2580,864 L2580,1164 L92,1164 L92,626 L443,626 L443,616 L453,616","label":{"x":1292,"y":1175}}}},"cuj_schedules":{"nodes":{"st_active":{"x":92,"y":279},"st_armed":{"x":609,"y":327},"st_sched_running":{"x":124,"y":390},"st_sched_finished":{"x":1309,"y":628},"st_sched_cancelled":{"x":1309,"y":92}},"edges":{"tr_sched_fire":{"id":"tr_sched_fire","d":"M609,644 L599,644 L599,581 L344,581","label":{"x":481,"y":592}},"tr_sched_again":{"id":"tr_sched_again","d":"M344,486 L609,486","label":{"x":481,"y":475}},"tr_sched_once":{"id":"tr_sched_once","d":"M344,771 L354,771 L354,833 L876,833 L876,945 L1309,945","label":{"x":1087,"y":956}},"tr_sched_met":{"id":"tr_sched_met","d":"M344,676 L364,676 L364,813 L876,813 L876,787 L1309,787","label":{"x":1087,"y":798}},"tr_sched_cancel":{"id":"tr_sched_cancel","d":"M861,823 L1179,823 L1179,330 L1309,330","label":{"x":1087,"y":834}}}},"cuj_memory":{"nodes":{"st_kept":{"x":92,"y":92},"st_daily_note":{"x":124,"y":168},"st_fact":{"x":516,"y":168},"st_forgotten":{"x":1091,"y":146}},"edges":{"tr_mem_condense":{"id":"tr_mem_condense","d":"M344,406 L516,406","label":{"x":430,"y":417}},"tr_mem_edit":{"id":"tr_mem_edit","d":"M589,168 L589,158 L662,158 L662,168","label":{"x":626,"y":148}},"tr_mem_forget":{"id":"tr_mem_forget","d":"M768,384 L1091,384","label":{"x":929,"y":395}}}}},"all":null};
+const hasSeparateCujMaps = hasGraphEntities && cujGraphs.length > 0;
+
+let currentMode='map';
+let highlightedScenarioId=null;
+let selectedMapCuj=null;
+let activeCujSvg=null;
+let highlightedStoryboardIdx=null;
+let curCuj=null,curStep=0;
+let walkSteps=[];
+let currentScenarioIdx=0;
+
+function getScreenName(screenId){
+  const screen=screens.find(s=>s.id===screenId||s.id==='screen_'+screenId);
+  return screen?screen.name:(screenId||'default');
+}
+
+const screenHtmlCache={};
+function getScreenKey(screenId,scenario){
+  const variants=Object.keys(scenario).filter(k=>k.startsWith('comp_')).sort().map(k=>k+'='+scenario[k]).join('|');
+  return screenId+'::'+variants;
+}
+function getScreenHtml(screenId,scenario){
+  const key=getScreenKey(screenId,scenario);
+  if(!screenHtmlCache[key]){
+    screenHtmlCache[key]=renderScreenForStep(screenId,scenario);
+  }
+  return screenHtmlCache[key];
+}
+
+function setMode(m){
+  currentMode=m;
+  document.getElementById('mode-map').classList.toggle('active',m==='map');
+  document.getElementById('mode-walk').classList.toggle('active',m==='walk');
+  document.getElementById('map-canvas').classList.toggle('hidden',m!=='map');
+  document.getElementById('map-canvas').style.display=m==='map'?'flex':'none';
+  document.getElementById('walk-canvas').classList.toggle('active',m==='walk');
+  document.getElementById('zoom-btns').style.display=m==='map'?'flex':'none';
+  document.getElementById('zoom-label').style.display=m==='map'?'inline':'none';
+  if(m==='walk'){
+    currentScenarioIdx=curStep;
+    if(curCuj&&hasGraphEntities){
+      const c=cujs[curCuj];
+      const sc=c&&c.scenarios&&c.scenarios[currentScenarioIdx];
+      if(sc&&sc.path){
+        walkSteps=computeWalkSteps(sc.path,sc.steps);
+        curStep=0;
+      }
+    }
+    renderStep();
+  }
+  if(m==='map'){
+    curStep=currentScenarioIdx;
+    if(hasSeparateCujMaps&&selectedMapCuj){
+      showCujMap(selectedMapCuj);
+      const cuj=cujs[selectedMapCuj];
+      const scenario=cuj&&cuj.scenarios&&cuj.scenarios[curStep];
+      if(scenario&&scenario.path){
+        highlightGraphPathInCuj(selectedMapCuj,scenario);
+        const pathIds=scenario.path.split(',').map(s=>s.trim());
+        drawCujArrows(selectedMapCuj,pathIds);
+      }else{
+        requestAnimationFrame(()=>redrawArrows());
+      }
+    }else if(hasSeparateCujMaps){
+      const firstCujId=Object.keys(cujs)[0];
+      if(firstCujId)selectCuj(firstCujId);
+    }else{
+      requestAnimationFrame(()=>requestAnimationFrame(drawArrows));
+    }
+  }
+  updateSidebarHighlight();
+}
+
+function computeWalkSteps(path,chartSteps){
+  if(chartSteps&&chartSteps.length)return computeChartWalkSteps(chartSteps);
+  const pathIds=path.split(',').map(s=>s.trim());
+  const steps=[];
+  for(const trId of pathIds){
+    const tr=transitions.find(t=>t.id===trId);
+    if(tr){
+      if(steps.length===0){
+        steps.push({state:tr.from,fromState:null,transition:null,transitionAction:null,transitionTrigger:null,nextTransition:null,nextTransitionAction:null,nextTransitionTrigger:null,nextState:null});
+      }
+      const activeStep=steps[steps.length-1];
+      activeStep.nextTransition=trId;
+      activeStep.nextTransitionAction=tr.action;
+      activeStep.nextTransitionTrigger=tr.trigger||null;
+      activeStep.nextState=tr.to;
+      steps.push({state:tr.to,fromState:tr.from,transition:trId,transitionAction:tr.action,transitionTrigger:tr.trigger||null,nextTransition:null,nextTransitionAction:null,nextTransitionTrigger:null,nextState:null});
+    }
+  }
+  return steps;
+}
+
+// A chart scenario walks the leaf states its events land in.
+function computeChartWalkSteps(chartSteps){
+  const steps=[];
+  for(const cs of chartSteps){
+    const tr=transitions.find(t=>t.id===cs.tr)||{action:cs.event};
+    if(steps.length===0){
+      steps.push({state:cs.from,fromState:null,transition:null,transitionAction:null,transitionTrigger:null,nextTransition:null,nextTransitionAction:null,nextTransitionTrigger:null,nextState:null});
+    }
+    const activeStep=steps[steps.length-1];
+    activeStep.nextTransition=cs.tr;
+    activeStep.nextTransitionAction=tr.action||cs.event;
+    activeStep.nextTransitionTrigger=tr.trigger||null;
+    activeStep.nextState=cs.to;
+    steps.push({state:cs.to,fromState:cs.from,transition:cs.tr,transitionAction:tr.action||cs.event,transitionTrigger:tr.trigger||null,nextTransition:null,nextTransitionAction:null,nextTransitionTrigger:null,nextState:null});
+  }
+  return steps;
+}
+
+// States a scenario passes through, in order, including the states
+// that enclose them.
+function scenarioStates(scenario){
+  const out=[];
+  if(scenario.steps&&scenario.steps.length){
+    out.push(scenario.steps[0].from);
+    for(const st of scenario.steps)out.push(st.to);
+  }else{
+    for(const trId of scenario.path.split(',').map(s=>s.trim())){
+      const tr=transitions.find(t=>t.id===trId);
+      if(!tr)continue;
+      if(out.length===0||out[out.length-1]!==tr.from)out.push(tr.from);
+      out.push(tr.to);
+    }
+  }
+  return out;
+}
+
+function withAncestors(ids){
+  const set=new Set(ids);
+  for(const id of ids){
+    let st=screenStates.find(s=>s.id===id);
+    while(st&&st.parent){set.add(st.parent);st=screenStates.find(s=>s.id===st.parent);}
+  }
+  return set;
+}
+
+// The ELK route for an edge, while both ends sit where ELK put them.
+// After a drag the client falls back to its own routing.
+function elkRoute(mapKey,trId,fEl,tEl){
+  const layout=mapKey?elkLayouts.cuj[mapKey]:elkLayouts.all;
+  if(!layout)return null;
+  const e=layout.edges[trId];
+  if(!e)return null;
+  for(const el of [fEl,tEl]){
+    const n=layout.nodes[el.id.replace('graph-node-','')];
+    if(!n||(parseInt(el.style.left)||0)!==n.x||(parseInt(el.style.top)||0)!==n.y)return null;
+  }
+  return e;
+}
+
+function computeWalkStates(path){
+  return computeWalkSteps(path).map(s=>s.state);
+}
+
+function selectorAttrValue(value){
+  return String(value)
+    .replaceAll(String.fromCharCode(92),String.fromCharCode(92)+String.fromCharCode(92))
+    .replaceAll('"',String.fromCharCode(92)+'"');
+}
+
+function htmlAttrValue(value){
+  return String(value)
+    .replaceAll('&','&amp;')
+    .replaceAll('"','&quot;')
+    .replaceAll('<','&lt;')
+    .replaceAll('>','&gt;');
+}
+
+function findWalkTriggerTargets(trigger){
+  const w=document.getElementById('walk-screen');
+  if(!w||!trigger)return [];
+  const escaped=selectorAttrValue(trigger);
+  return Array.from(w.querySelectorAll('[data-trigger="'+escaped+'"],[data-comp-id="'+escaped+'"]'));
+}
+
+function clearWalkTriggerState(){
+  document.querySelectorAll('#walk-screen .walk-trigger-target').forEach(el=>{
+    el.classList.remove('walk-trigger-target');
+    el.removeAttribute('aria-current');
+  });
+}
+
+function bindWalkTrigger(step){
+  clearWalkTriggerState();
+  if(!step||!step.nextTransitionTrigger||curStep>=walkSteps.length-1)return;
+  const targets=findWalkTriggerTargets(step.nextTransitionTrigger);
+  targets.forEach(el=>{
+    el.classList.add('walk-trigger-target');
+    el.setAttribute('aria-current','step');
+    const tag=el.tagName.toLowerCase();
+    const nativeControl=['button','a','input','select','textarea'].includes(tag);
+    if(!nativeControl&&!el.hasAttribute('role'))el.setAttribute('role','button');
+    if(!nativeControl&&!el.hasAttribute('tabindex'))el.setAttribute('tabindex','0');
+    el.addEventListener('click',e=>{
+      e.preventDefault();
+      e.stopPropagation();
+      walkStep(1);
+    });
+    el.addEventListener('keydown',e=>{
+      if(e.key==='Enter'||e.key===' '){
+        e.preventDefault();
+        e.stopPropagation();
+        walkStep(1);
+      }
+    });
+  });
+}
+
+function toggleDebug(){
+  const app=document.querySelector('.app');
+  const btn=document.getElementById('debug-toggle');
+  app.classList.toggle('debug-mode');
+  btn.classList.toggle('active');
+}
+
+function initSidebar(){
+  const sidebar=document.getElementById('sidebar');
+  const areas={};
+  Object.entries(cujs).forEach(([id,c])=>{
+    const area=c.area||'default';
+    if(!areas[area])areas[area]=[];
+    areas[area].push({id,cuj:c});
+  });
+  let html=hasSeparateCujMaps?'':'<div class="cuj-group"><div class="cuj-name" style="color:var(--accent);" onclick="showDefaultScreens()">All Screens</div></div>';
+  Object.entries(areas).forEach(([area,cujList])=>{
+    html+=`<div class="area-label">${area}</div>`;
+    cujList.forEach(({id,cuj})=>{
+      html+=`<div class="cuj-group" data-cuj="${id}"><div class="cuj-name" onclick="selectCuj('${id}')">${cuj.name}</div>`;
+      cuj.scenarios.forEach((sc,i)=>{
+        html+=`<div class="scenario-item" data-cuj="${id}" data-step="${i}" data-scenario="${sc.id}" data-screen="${sc.screen}" onclick="selectScenario('${id}',${i},'${sc.id}','${sc.screen}')">${sc.name}</div>`;
+      });
+      html+=`</div>`;
+    });
+  });
+  sidebar.innerHTML=html;
+}
+
+function showCujMap(cujId){
+  if(!hasSeparateCujMaps)return;
+  document.querySelectorAll('.cuj-map').forEach(el=>{el.style.display='none';});
+  const mapEl=document.getElementById('cuj-map-'+cujId);
+  if(mapEl){
+    mapEl.style.display='block';
+    activeCujSvg=document.getElementById('arrows-'+cujId);
+    initCujMapDrag(cujId);
+  }
+}
+
+function hideCujMaps(){
+  if(!hasSeparateCujMaps)return;
+  document.querySelectorAll('.cuj-map').forEach(el=>{el.style.display='none';});
+  activeCujSvg=null;
+}
+
+function initCujMapDrag(cujId){
+  const mapEl=document.getElementById('cuj-map-'+cujId);
+  if(!mapEl)return;
+  mapEl.querySelectorAll('.graph-node').forEach(el=>{
+    el.onmousedown=null;
+    el.addEventListener('mousedown',e=>{
+      dragNode=el;
+      dragOff={x:e.clientX/zoom-(parseInt(el.style.left)||0),y:e.clientY/zoom-(parseInt(el.style.top)||0)};
+      el.classList.add('dragging');
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  });
+}
+
+function drawCujArrows(cujId,pathIds){
+  if(!hasSeparateCujMaps)return;
+  const svgEl=document.getElementById('arrows-'+cujId);
+  if(!svgEl)return;
+  const mapEl=document.getElementById('cuj-map-'+cujId);
+  if(!mapEl)return;
+  const cujGraph=cujGraphs.find(g=>g.cujId===cujId);
+  if(!cujGraph)return;
+  const cujTransitions=transitions.filter(t=>cujGraph.transitionIds.includes(t.id));
+
+  const obstacles=[];
+  mapEl.querySelectorAll('.graph-node').forEach(el=>{
+    obstacles.push({el,x:parseInt(el.style.left)||0,y:parseInt(el.style.top)||0});
+  });
+
+  const outPorts=new Map();
+  const inPorts=new Map();
+
+  let s='';
+  const pathSet=pathIds?new Set(pathIds):null;
+  for(const t of cujTransitions){
+    const fromEl=mapEl.querySelector('#graph-node-'+t.from);
+    const toEl=mapEl.querySelector('#graph-node-'+t.to);
+    if(fromEl&&toEl){
+      const isInPath=pathSet?pathSet.has(t.id):true;
+      const color=isInPath?'var(--accent)':'var(--hint)';
+      const opacity=isInPath?1:0.15;
+
+      const outPort=outPorts.get(t.from)||0;
+      const inPort=inPorts.get(t.to)||0;
+      outPorts.set(t.from,(outPort+1));
+      inPorts.set(t.to,(inPort+1));
+
+      s+=drawEdgeWithPorts(fromEl,toEl,outPort,inPort,isInPath?t.action:null,color,isInPath,opacity,obstacles,elkRoute(cujId,t.id,fromEl,toEl));
+    }
+  }
+  svgEl.innerHTML=s;
+}
+
+function selectScenario(cujId,stepIdx,scenarioId,screenId){
+  curCuj=cujId;
+  curStep=stepIdx;
+  currentScenarioIdx=stepIdx;
+  highlightedScenarioId=scenarioId;
+
+  if(currentMode==='map'){
+    document.querySelectorAll('.screen.highlighted').forEach(el=>el.classList.remove('highlighted'));
+    document.querySelectorAll('.storyboard-card.highlighted').forEach(el=>el.classList.remove('highlighted'));
+    document.querySelectorAll('.graph-node.highlighted').forEach(el=>el.classList.remove('highlighted'));
+    document.querySelectorAll('.graph-node.dimmed').forEach(el=>el.classList.remove('dimmed'));
+
+    const cuj=cujs[cujId];
+    const scenario=cuj&&cuj.scenarios[stepIdx];
+
+    if(hasSeparateCujMaps&&scenario&&scenario.path){
+      selectedMapCuj=cujId;
+      showCujMap(cujId);
+      document.getElementById('storyboard-container').classList.remove('active');
+      highlightGraphPathInCuj(cujId,scenario);
+      const pathIds=scenario.path.split(',').map(s=>s.trim());
+      drawCujArrows(cujId,pathIds);
+      requestAnimationFrame(()=>document.getElementById('zoom-fit').click());
+    }else if(hasGraphEntities&&scenario&&scenario.path){
+      selectedMapCuj=cujId;
+      document.getElementById('default-screens').classList.remove('hidden');
+      document.getElementById('storyboard-container').classList.remove('active');
+      highlightGraphPath(scenario);
+      drawArrowsWithPath(scenario);
+    }else{
+      if(selectedMapCuj&&selectedMapCuj===cujId){
+        highlightStoryboardCard(stepIdx);
+      }else{
+        selectedMapCuj=cujId;
+        renderStoryboard(cujId);
+        highlightStoryboardCard(stepIdx);
+      }
+    }
+  }else{
+    currentScenarioIdx=stepIdx;
+    if(hasGraphEntities){
+      const cuj=cujs[cujId];
+      const scenario=cuj&&cuj.scenarios[stepIdx];
+      if(scenario&&scenario.path){
+        walkSteps=computeWalkSteps(scenario.path,scenario.steps);
+        curStep=0;
+      }
+    }
+    renderStep();
+  }
+  updateSidebarHighlight();
+}
+
+function selectCuj(cujId){
+  curCuj=cujId;
+  curStep=0;
+
+  if(currentMode==='map'){
+    selectedMapCuj=cujId;
+    highlightedScenarioId=null;
+    const cuj=cujs[cujId];
+    const scenario=cuj&&cuj.scenarios[0];
+
+    if(hasSeparateCujMaps){
+      showCujMap(cujId);
+      document.getElementById('storyboard-container').classList.remove('active');
+      clearGraphHighlightsInCuj(cujId);
+      drawCujArrows(cujId,null);
+      requestAnimationFrame(()=>document.getElementById('zoom-fit').click());
+    }else if(hasGraphEntities&&scenario&&scenario.path){
+      document.getElementById('default-screens').classList.remove('hidden');
+      document.getElementById('storyboard-container').classList.remove('active');
+      highlightGraphPath(scenario);
+      drawArrowsWithPath(scenario);
+    }else{
+      renderStoryboard(cujId);
+    }
+  }else{
+    const cuj=cujs[cujId];
+    if(cuj&&cuj.scenarios.length>0){
+      const firstSc=cuj.scenarios[0];
+      selectScenario(cujId,0,firstSc.id,firstSc.screen);
+      return;
+    }
+  }
+  updateSidebarHighlight();
+}
+
+function updateSidebarHighlight(){
+  document.querySelectorAll('.sidebar .cuj-name.selected').forEach(el=>el.classList.remove('selected'));
+  document.querySelectorAll('.sidebar .scenario-item.current').forEach(el=>el.classList.remove('current'));
+
+  if(currentMode==='map'&&selectedMapCuj){
+    document.querySelectorAll('.sidebar .cuj-group[data-cuj="'+selectedMapCuj+'"] .cuj-name').forEach(el=>el.classList.add('selected'));
+  }
+
+  const scenarioIdx=(currentMode==='walk'&&hasGraphEntities)?currentScenarioIdx:curStep;
+  if(curCuj&&scenarioIdx!==null){
+    document.querySelectorAll('.sidebar .scenario-item[data-cuj="'+curCuj+'"][data-step="'+scenarioIdx+'"]').forEach(el=>el.classList.add('current'));
+  }
+}
+
+function showDefaultScreens(){
+  selectedMapCuj=null;
+  highlightedScenarioId=null;
+  curCuj=null;
+  curStep=0;
+  document.getElementById('storyboard-container').classList.remove('active');
+  document.getElementById('storyboard-container').innerHTML='';
+
+  if(hasSeparateCujMaps){
+    hideCujMaps();
+  }else{
+    document.getElementById('default-screens').classList.remove('hidden');
+  }
+
+  document.querySelectorAll('.screen.highlighted').forEach(el=>el.classList.remove('highlighted'));
+  clearGraphHighlights();
+  updateSidebarHighlight();
+  if(!hasSeparateCujMaps)drawArrows();
+}
+
+function getStateKey(scenario){
+  const variants=Object.keys(scenario).filter(k=>k.startsWith('comp_')).sort().map(k=>k+'='+scenario[k]).join('|');
+  return scenario.screen+'::'+variants;
+}
+
+let stateCards=[];
+let scenarioToCard={};
+
+function renderStoryboard(cujId){
+  const cuj=cujs[cujId];
+  if(!cuj)return;
+
+  if(hasGraphEntities&&cuj.scenarios[0]&&cuj.scenarios[0].path){
+    renderPathStoryboard(cujId,0);
+    return;
+  }
+
+  document.getElementById('default-screens').classList.add('hidden');
+  const container=document.getElementById('storyboard-container');
+  container.classList.add('active');
+  container.innerHTML='';
+
+  stateCards=[];
+  scenarioToCard={};
+  const seenKeys={};
+  cuj.scenarios.forEach((sc,i)=>{
+    const key=getStateKey(sc);
+    if(!seenKeys[key]){
+      seenKeys[key]={stateKey:key,screenId:sc.screen,scenario:sc,scenarios:[sc],cardIdx:stateCards.length};
+      stateCards.push(seenKeys[key]);
+    }else{
+      seenKeys[key].scenarios.push(sc);
+    }
+    scenarioToCard[i]=seenKeys[key].cardIdx;
+  });
+
+  let xPos=80;
+  stateCards.forEach((card,cardIdx)=>{
+    const screenId=card.screenId;
+    const el=document.createElement('div');
+    el.className='storyboard-card';
+    el.id='storyboard-'+cardIdx;
+    el.style.left=xPos+'px';
+    el.style.top='80px';
+    const names=card.scenarios.map(s=>s.name).join('<br>');
+    const navHtml=getNavHtml(screenId,card.scenario);
+    el.innerHTML=`<div class="s-tag">${getScreenName(screenId)}</div><div class="s-body"></div>${navHtml}<div class="storyboard-label"><span class="scenario-name">${names}</span><span class="screen-id">${card.screenId||'default'}</span></div>`;
+    el.querySelector('.s-body').innerHTML=getScreenHtml(screenId,card.scenario);
+    container.appendChild(el);
+    xPos+=300;
+  });
+  highlightedStoryboardIdx=null;
+  drawStoryboardArrows(stateCards,highlightedStoryboardIdx);
+}
+
+function highlightStoryboardCard(scenarioIdx){
+  const cardIdx=scenarioToCard[scenarioIdx];
+  highlightedStoryboardIdx=cardIdx;
+  document.querySelectorAll('.storyboard-card.highlighted').forEach(el=>el.classList.remove('highlighted'));
+  const cardEl=document.getElementById('storyboard-'+cardIdx);
+  if(cardEl){
+    cardEl.classList.add('highlighted');
+    panToCard(cardEl);
+  }
+  drawStoryboardArrows(stateCards,highlightedStoryboardIdx);
+}
+
+function panToCard(el){
+  const mapCanvas=document.getElementById('map-canvas');
+  const vw=mapCanvas.clientWidth;
+  const vh=mapCanvas.clientHeight;
+  const cardX=parseInt(el.style.left)||0;
+  const cardY=parseInt(el.style.top)||0;
+  const cardW=220;
+  const cardH=el.offsetHeight||476;
+  panX=(vw/2)-(cardX+cardW/2)*zoom;
+  panY=(vh/2)-(cardY+cardH/2)*zoom;
+  applyTransform();
+}
+
+function walkStep(d){
+  const c=cujs[curCuj];
+  const scenario=c.scenarios[currentScenarioIdx];
+  const total=hasGraphEntities&&scenario&&scenario.path?walkSteps.length:c.scenarios.length;
+  const n=curStep+d;
+  if(n<0||n>=total)return;
+  curStep=n;
+  renderStep();
+  updateSidebarHighlight();
+}
+
+function isRuntimeFloatingComponent(comp){
+  return ['fab','fab-extended'].includes(comp.type);
+}
+
+function isRuntimeNavComponent(comp){
+  return ['navigation-bar','bottom-app-bar'].includes(comp.type);
+}
+
+function renderRuntimeFloatingComponent(comp){
+  const compId=htmlAttrValue(comp.id);
+  const wireframe=comp.wireframeHtml||'<span style="color:#fff; font-size:22px; font-weight:300; line-height:1;">+</span>';
+  return `<div class="floating-comp" data-comp-id="${compId}" data-trigger="${compId}" style="position:absolute; bottom:8px; right:4px;">${wireframe}</div>`;
+}
+
+function renderRuntimeNavComponent(comp,scenario){
+  const variant=scenario&&scenario[comp.id];
+  const variantKey=variant?comp.id+'--'+variant:null;
+  const wireframe=(variantKey&&variantHtmlMap[variantKey])||comp.wireframeHtml||'<div class="nav-bar"><span>Artifacts</span><span>Write</span><span>Settings</span></div>';
+  const compId=htmlAttrValue(comp.id);
+  return `<div class="nav-comp" data-comp-id="${compId}" data-trigger="${compId}">${wireframe}</div>`;
+}
+
+function renderScreenForStep(screenId,scenario){
+  const screenData=screens.find(s=>s.id===screenId||s.name.toLowerCase()===scenario.screen);
+  if(!screenData||!screenData.components||screenData.components.length===0){
+    return `<div style="padding:20px;text-align:center;color:var(--hint);">${scenario.name}</div>`;
+  }
+  const regularComponents=screenData.components.filter(comp=>!isRuntimeFloatingComponent(comp)&&!isRuntimeNavComponent(comp));
+  const floatingComponents=screenData.components.filter(comp=>isRuntimeFloatingComponent(comp));
+  let html='';
+  if(regularComponents.length===0){
+    html+=`<div style="padding:20px;text-align:center;color:var(--hint);">${scenario.name}</div>`;
+  }
+  for(const comp of regularComponents){
+    const variant=scenario[comp.id];
+    const variantKey=variant?comp.id+'--'+variant:null;
+    const wireframe=(variantKey&&variantHtmlMap[variantKey])||comp.wireframeHtml||`<div class="comp-desc">${comp.description||comp.name}</div>`;
+    const label=variant?comp.id+' · '+variant:comp.id;
+    const compId=htmlAttrValue(comp.id);
+    html+=`<div class="comp-box" data-comp-id="${compId}" data-trigger="${compId}"><div class="comp-label">${label}</div>${wireframe}</div>`;
+  }
+  html+=floatingComponents.map(comp=>renderRuntimeFloatingComponent(comp)).join('');
+  return html;
+}
+
+function getNavHtml(screenId,scenario){
+  const screenData=screens.find(s=>s.id===screenId);
+  if(!screenData)return '';
+  const navComponents=(screenData.components||[]).filter(comp=>isRuntimeNavComponent(comp));
+  if(navComponents.length>0){
+    return navComponents.map(comp=>renderRuntimeNavComponent(comp,scenario)).join('');
+  }
+  if(screenData.nav==='none'){
+    return '<div class="nav-footer">no nav — immersive</div>';
+  }else if(screenData.nav){
+    return `<div class="nav-bar" data-trigger="${htmlAttrValue(screenData.nav)}"><span>Artifacts</span><span>Write</span><span>Settings</span></div>`;
+  }
+  return '';
+}
+
+function renderStep(){
+  const c=cujs[curCuj],sc=c.scenarios[currentScenarioIdx];
+  const w=document.getElementById('walk-screen');
+
+  if(hasGraphEntities&&sc&&sc.path){
+    const tot=walkSteps.length;
+    const step=walkSteps[curStep];
+    if(!step)return;
+    const st=screenStates.find(s=>s.id===step.state);
+    if(st){
+      const bodyHtml=stateHtmlMap[step.state]||'<div style="padding:20px;text-align:center;color:var(--hint);">'+step.state+'</div>';
+      const navHtml=stateNavMap[step.state]||'';
+      w.innerHTML=`<div class="ws-tag">${getScreenName(st.screen)}</div><div class="ws-body">${bodyHtml}</div>${navHtml}`;
+    }else{
+      w.innerHTML=`<div class="ws-tag">${step.state}</div><div class="ws-body"><div style="padding:20px;text-align:center;color:var(--hint);">${step.state}</div></div>`;
+    }
+    document.getElementById('walk-progress').innerHTML=walkSteps.map((_,i)=>`<div class="walk-dot ${i<curStep?'done':''} ${i===curStep?'current':''}"></div>`).join('');
+    document.getElementById('walk-step-counter').textContent=`Step ${curStep+1} of ${tot}`;
+    document.getElementById('walk-scenario-name').textContent=sc.name;
+    document.getElementById('walk-scenario-id').textContent=sc.id;
+    let transitionHtml='';
+    if(step.nextTransition){
+      const triggerHtml=step.nextTransitionTrigger?`<div style="color:var(--hint);font-size:9px;margin-bottom:4px;">trigger · ${step.nextTransitionTrigger}</div>`:'';
+      transitionHtml=`<div style="margin-bottom:12px;padding:8px;background:var(--bd);border-radius:6px;font-family:monospace;font-size:10px;">
+        <div style="color:var(--fg);font-weight:600;margin-bottom:4px;">${step.state}</div>
+        ${triggerHtml}
+        <div style="color:var(--accent);margin-bottom:4px;">→ ${step.nextTransitionAction}</div>
+        <div style="color:var(--hint);">${step.nextState}</div>
+      </div>`;
+    }else{
+      transitionHtml=`<div style="margin-bottom:12px;padding:8px;background:var(--bd);border-radius:6px;font-family:monospace;font-size:10px;">
+        <div style="color:var(--fg);font-weight:600;">${step.state}</div>
+        <div style="color:var(--hint);font-size:9px;margin-top:4px;">End state</div>
+      </div>`;
+    }
+    document.getElementById('walk-gherkin').innerHTML=transitionHtml;
+    const iv=document.getElementById('walk-invariants');iv.innerHTML=sc.invs&&sc.invs.length?`<div class="walk-inv-title">Protected by</div>`+sc.invs.map(i=>`<div class="walk-inv-item">${i}</div>`).join(''):'';
+    document.getElementById('walk-prev').disabled=curStep===0;document.getElementById('walk-next').disabled=curStep===tot-1;
+    bindWalkTrigger(step);
+    return;
+  }
+
+  const legacySc=c.scenarios[curStep],tot=c.scenarios.length;
+  const screenId=legacySc.screen;
+  const legacyNavHtml=getNavHtml(screenId,legacySc);
+  w.innerHTML=`<div class="ws-tag">${getScreenName(screenId)}</div><div class="ws-body"></div>${legacyNavHtml}`;
+  w.querySelector('.ws-body').innerHTML=getScreenHtml(screenId,legacySc);
+  document.getElementById('walk-progress').innerHTML=c.scenarios.map((_,i)=>`<div class="walk-dot ${i<curStep?'done':''} ${i===curStep?'current':''}"></div>`).join('');
+  document.getElementById('walk-step-counter').textContent=`Step ${curStep+1} of ${tot}`;
+  document.getElementById('walk-scenario-name').textContent=legacySc.name;
+  document.getElementById('walk-scenario-id').textContent=legacySc.id;
+  document.getElementById('walk-gherkin').innerHTML=`<div><span class="kw">Given </span>${legacySc.given}</div><div><span class="kw">When </span>${legacySc.when}</div><div><span class="kw">Then </span>${legacySc.then}</div>`;
+  const iv=document.getElementById('walk-invariants');iv.innerHTML=legacySc.invs&&legacySc.invs.length?`<div class="walk-inv-title">Protected by</div>`+legacySc.invs.map(i=>`<div class="walk-inv-item">${i}</div>`).join(''):'';
+  document.getElementById('walk-prev').disabled=curStep===0;document.getElementById('walk-next').disabled=curStep===tot-1;
+  clearWalkTriggerState();
+  document.querySelectorAll('.scenario-item').forEach(el=>{
+    el.classList.toggle('current',el.dataset.cuj===curCuj&&parseInt(el.dataset.step)===curStep);
+  });
+}
+
+document.addEventListener('keydown',e=>{
+  if(document.getElementById('walk-canvas').classList.contains('active')){
+    if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();walkStep(1);}
+    if(e.key==='ArrowLeft'){e.preventDefault();walkStep(-1);}
+    return;
+  }
+  if(currentMode==='map'&&selectedMapCuj&&stateCards.length>0){
+    const len=stateCards.length;
+    if(e.key==='ArrowRight'){
+      e.preventDefault();
+      if(highlightedStoryboardIdx===null){
+        highlightedStoryboardIdx=0;
+        curStep=0;
+        highlightStoryboardCard(0);
+        updateSidebarHighlight();
+      }else if(highlightedStoryboardIdx<len-1){
+        const nextCardIdx=highlightedStoryboardIdx+1;
+        const firstScenarioIdx=Object.keys(scenarioToCard).find(k=>scenarioToCard[k]===nextCardIdx);
+        curStep=parseInt(firstScenarioIdx)||0;
+        highlightStoryboardCard(curStep);
+        updateSidebarHighlight();
+      }
+    }
+    if(e.key==='ArrowLeft'){
+      e.preventDefault();
+      if(highlightedStoryboardIdx!==null&&highlightedStoryboardIdx>0){
+        const prevCardIdx=highlightedStoryboardIdx-1;
+        const firstScenarioIdx=Object.keys(scenarioToCard).find(k=>scenarioToCard[k]===prevCardIdx);
+        curStep=parseInt(firstScenarioIdx)||0;
+        highlightStoryboardCard(curStep);
+        updateSidebarHighlight();
+      }
+    }
+  }
+});
+
+const mapCanvas=document.getElementById('map-canvas'),panLayer=document.getElementById('pan-layer'),svg=document.getElementById('arrows'),GRID=20;
+let zoom=0.5,panX=0,panY=0,isPanning=false,panStart={x:0,y:0};
+function applyTransform(){panLayer.style.transform=`translate(${panX}px,${panY}px) scale(${zoom})`;document.getElementById('zoom-label').textContent=Math.round(zoom*100)+'%';}
+document.getElementById('zoom-in').onclick=()=>{zoom=Math.min(2,zoom+0.1);applyTransform();redrawArrows();};
+document.getElementById('zoom-out').onclick=()=>{zoom=Math.max(0.15,zoom-0.1);applyTransform();redrawArrows();};
+document.getElementById('zoom-reset').onclick=()=>{zoom=1;panX=0;panY=0;applyTransform();redrawArrows();};
+document.getElementById('zoom-fit').onclick=()=>{
+  let ns;
+  if(hasSeparateCujMaps&&selectedMapCuj){
+    ns=document.querySelectorAll('#cuj-map-'+selectedMapCuj+' .graph-node');
+  }else{
+    ns=document.querySelectorAll('#pan-layer .screen,#pan-layer .graph-node');
+  }
+  if(ns.length===0)return;
+  let x1=Infinity,y1=Infinity,x2=0,y2=0;
+  ns.forEach(n=>{const l=parseInt(n.style.left),t=parseInt(n.style.top);x1=Math.min(x1,l);y1=Math.min(y1,t);x2=Math.max(x2,l+220);y2=Math.max(y2,t+n.offsetHeight);});
+  const w=x2-x1+160,h=y2-y1+160,vw=mapCanvas.clientWidth,vh=mapCanvas.clientHeight;
+  zoom=Math.min(vw/w,vh/h,1);panX=(vw-w*zoom)/2-x1*zoom+60;panY=(vh-h*zoom)/2-y1*zoom+60;
+  applyTransform();redrawArrows();
+};
+mapCanvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(0.15,Math.min(2,zoom+(e.deltaY>0?-0.05:0.05)));applyTransform();redrawArrows();},{passive:false});
+mapCanvas.addEventListener('mousedown',e=>{if(e.target.closest('.screen,.graph-node,.toolbar'))return;isPanning=true;panStart={x:e.clientX-panX,y:e.clientY-panY};mapCanvas.style.cursor='grabbing';e.preventDefault();});
+window.addEventListener('mousemove',e=>{if(isPanning){panX=e.clientX-panStart.x;panY=e.clientY-panStart.y;applyTransform();redrawArrows();}});
+window.addEventListener('mouseup',()=>{if(isPanning){isPanning=false;mapCanvas.style.cursor='default';}});
+
+function snap(v){return Math.round(v/GRID)*GRID;}
+let dragNode=null,dragOff={x:0,y:0};
+document.querySelectorAll('#pan-layer .screen,#pan-layer .graph-node').forEach(el=>{el.addEventListener('mousedown',e=>{dragNode=el;dragOff={x:e.clientX/zoom-(parseInt(el.style.left)||0),y:e.clientY/zoom-(parseInt(el.style.top)||0)};el.classList.add('dragging');e.preventDefault();e.stopPropagation();});});
+window.addEventListener('mousemove',e=>{if(!dragNode)return;dragNode.style.left=snap(e.clientX/zoom-dragOff.x)+'px';dragNode.style.top=snap(e.clientY/zoom-dragOff.y)+'px';redrawArrows();});
+window.addEventListener('mouseup',()=>{if(dragNode){dragNode.classList.remove('dragging');dragNode=null;}});
+
+document.addEventListener('mouseover',e=>{
+  const target=e.target.closest('.edge-hover-target');
+  if(target){
+    const fromId=target.dataset.from;
+    const toId=target.dataset.to;
+    const parentMap=target.closest('.cuj-map')||document;
+    const fromEl=parentMap.querySelector('[id="graph-node-'+fromId+'"]');
+    const toEl=parentMap.querySelector('[id="graph-node-'+toId+'"]');
+    if(fromEl)fromEl.classList.add('edge-hover');
+    if(toEl)toEl.classList.add('edge-hover');
+    const edgeLine=target.nextElementSibling;
+    if(edgeLine&&edgeLine.classList.contains('edge-line')){
+      edgeLine.classList.add('edge-hover');
+    }
+  }
+});
+document.addEventListener('mouseout',e=>{
+  const target=e.target.closest('.edge-hover-target');
+  if(target){
+    document.querySelectorAll('.graph-node.edge-hover').forEach(el=>el.classList.remove('edge-hover'));
+    document.querySelectorAll('.edge-line.edge-hover').forEach(el=>el.classList.remove('edge-hover'));
+  }
+});
+
+function getAnchor(el,side){const lr=panLayer.getBoundingClientRect(),er=el.getBoundingClientRect();const cx=(er.left-lr.left)/zoom+er.width/(2*zoom),cy=(er.top-lr.top)/zoom+er.height/(2*zoom),w=er.width/zoom,h=er.height/zoom;switch(side){case'right':return{x:cx+w/2,y:cy};case'left':return{x:cx-w/2,y:cy};case'top':return{x:cx,y:cy-h/2};case'bottom':return{x:cx,y:cy+h/2};default:return{x:cx,y:cy};}}
+
+function drawEdge(fEl,fS,tEl,tS,label,color,isHighlighted,opacity=1,obstacles=[],edgeOffset=0){
+  const a=getAnchor(fEl,fS),b=getAnchor(tEl,tS);
+  const mid='ah-'+Math.random().toString(36).slice(2,8);
+  const strokeWidth=isHighlighted?3:1.5;
+  const cssClass=isHighlighted?'class="arrow-highlighted"':'';
+  const opacityAttr=opacity<1?` opacity="${opacity}"`:'';
+
+  const path=computeOrthogonalPath(a,b,fS,tS,fEl,tEl,obstacles,edgeOffset);
+
+  let s=`<defs><marker id="${mid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>`;
+  s+=`<path ${cssClass} d="${path}" fill="none" stroke="${color}" stroke-width="${strokeWidth}"${opacityAttr} marker-end="url(#${mid})"/>`;
+
+  if(label){
+    const points=pathToPoints(path);
+    let bestSeg={x1:a.x,x2:b.x,y:a.y,len:0};
+    for(let i=0;i<points.length-1;i++){
+      const p1=points[i],p2=points[i+1];
+      if(Math.abs(p1.y-p2.y)<1){
+        const len=Math.abs(p2.x-p1.x);
+        if(len>bestSeg.len){
+          bestSeg={x1:Math.min(p1.x,p2.x),x2:Math.max(p1.x,p2.x),y:p1.y,len};
+        }
+      }
+    }
+    const lx=route&&route.label?route.label.x:(bestSeg.x1+bestSeg.x2)/2;
+    const ly=route&&route.label?route.label.y:bestSeg.y-10;
+    const tw=label.length*5.2+12;
+    s+=`<rect x="${lx-tw/2}" y="${ly-9}" width="${tw}" height="16" rx="3" fill="var(--bg)" fill-opacity="0.92" stroke="var(--bd)" stroke-width="0.5"${opacityAttr}/>`;
+    s+=`<text x="${lx}" y="${ly+2}" text-anchor="middle" font-size="8" font-family="monospace" fill="${color}"${opacityAttr}>${label}</text>`;
+  }
+  return s;
+}
+
+function pathToPoints(pathD){
+  const points=[];
+  const cmds=pathD.match(/[ML]\s*[\d.,-]+/g)||[];
+  for(const cmd of cmds){
+    const nums=cmd.match(/[\d.]+/g);
+    if(nums&&nums.length>=2)points.push({x:parseFloat(nums[0]),y:parseFloat(nums[1])});
+  }
+  return points;
+}
+
+function drawEdgeWithPorts(fEl,tEl,outPort,inPort,label,color,isHighlighted,opacity,obstacles,route){
+  const nodeW=220,nodeH=476,portSpacing=40;
+  const fRect={x:parseInt(fEl.style.left)||0,y:parseInt(fEl.style.top)||0};
+  const tRect={x:parseInt(tEl.style.left)||0,y:parseInt(tEl.style.top)||0};
+  const fromId=fEl.id.replace('graph-node-','');
+  const toId=tEl.id.replace('graph-node-','');
+
+  // Use each element's real size: a compound state's .graph-group box is
+  // not card-sized. Cards stack their ports from the top; a group's edges
+  // meet its side at the middle.
+  const fW=fEl.offsetWidth||nodeW,fH=fEl.offsetHeight||nodeH,tH=tEl.offsetHeight||nodeH;
+  const baseY=120;
+  const portY=(el,h,port)=>el.classList.contains('graph-group')?h/2:Math.min(baseY+port*portSpacing,h-20);
+  const outY=fRect.y+portY(fEl,fH,outPort);
+  const inY=tRect.y+portY(tEl,tH,inPort);
+
+  const a={x:fRect.x+fW,y:outY};
+  const b={x:tRect.x,y:inY};
+
+  const mid='ah-'+Math.random().toString(36).slice(2,8);
+  const strokeWidth=isHighlighted?2.5:1.5;
+  const edgeClasses=isHighlighted?'edge-line arrow-highlighted':'edge-line';
+  const opacityAttr=opacity<1?` opacity="${opacity}"`:'';
+
+  const path=route?route.d:computePortPath(a,b,fRect,tRect,nodeW,nodeH,obstacles);
+
+  let s=`<defs><marker id="${mid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>`;
+  s+=`<path class="edge-hover-target" d="${path}" fill="none" stroke="transparent" stroke-width="12" data-from="${fromId}" data-to="${toId}" style="cursor:pointer;pointer-events:auto;"/>`;
+  s+=`<path class="${edgeClasses}" d="${path}" fill="none" stroke="${color}" stroke-width="${strokeWidth}"${opacityAttr} marker-end="url(#${mid})" style="pointer-events:none;"/>`;
+
+  if(label){
+    const points=pathToPoints(path);
+    let bestSeg={x1:a.x,x2:b.x,y:a.y,len:0};
+    for(let i=0;i<points.length-1;i++){
+      const p1=points[i],p2=points[i+1];
+      if(Math.abs(p1.y-p2.y)<1){
+        const len=Math.abs(p2.x-p1.x);
+        if(len>bestSeg.len)bestSeg={x1:Math.min(p1.x,p2.x),x2:Math.max(p1.x,p2.x),y:p1.y,len};
+      }
+    }
+    const lx=route&&route.label?route.label.x:(bestSeg.x1+bestSeg.x2)/2;
+    const ly=route&&route.label?route.label.y:bestSeg.y-10;
+    const tw=label.length*5.2+12;
+    s+=`<rect x="${lx-tw/2}" y="${ly-9}" width="${tw}" height="16" rx="3" fill="var(--bg)" fill-opacity="0.92" stroke="var(--bd)" stroke-width="0.5"${opacityAttr}/>`;
+    s+=`<text x="${lx}" y="${ly+2}" text-anchor="middle" font-size="8" font-family="monospace" fill="${color}"${opacityAttr}>${label}</text>`;
+  }
+  return s;
+}
+
+function computePortPath(a,b,fRect,tRect,nodeW,nodeH,obstacles){
+  const margin=20;
+  const dx=tRect.x-fRect.x;
+
+  if(fRect.x===tRect.x&&fRect.y===tRect.y){
+    const loopH=50;
+    return `M${a.x},${a.y} L${a.x+margin},${a.y} L${a.x+margin},${fRect.y-loopH} L${fRect.x-margin},${fRect.y-loopH} L${fRect.x-margin},${b.y} L${b.x},${b.y}`;
+  }
+
+  if(dx<=0){
+    const routeY=Math.min(fRect.y,tRect.y)-40;
+    return `M${a.x},${a.y} L${a.x+margin},${a.y} L${a.x+margin},${routeY} L${b.x-margin},${routeY} L${b.x-margin},${b.y} L${b.x},${b.y}`;
+  }
+
+  const midX=a.x+(b.x-a.x)/2;
+  if(Math.abs(a.y-b.y)<10){
+    return `M${a.x},${a.y} L${b.x},${b.y}`;
+  }
+  return `M${a.x},${a.y} L${midX},${a.y} L${midX},${b.y} L${b.x},${b.y}`;
+}
+
+function computeOrthogonalPath(a,b,fS,tS,fEl,tEl,obstacles,edgeOffset=0){
+  const nodeW=220,nodeH=476,margin=25,gap=40;
+
+  const fRect={x:parseInt(fEl.style.left)||0,y:parseInt(fEl.style.top)||0,w:nodeW,h:nodeH};
+  const tRect={x:parseInt(tEl.style.left)||0,y:parseInt(tEl.style.top)||0,w:nodeW,h:nodeH};
+
+  const dx=tRect.x-fRect.x;
+  const dy=b.y-a.y;
+
+  if(fEl===tEl){
+    const loopH=gap+edgeOffset*20;
+    return `M${a.x},${a.y} L${a.x+margin},${a.y} L${a.x+margin},${fRect.y-loopH} L${fRect.x-margin},${fRect.y-loopH} L${fRect.x-margin},${b.y} L${b.x},${b.y}`;
+  }
+
+  let row1Bottom=0, row2Top=Infinity;
+  for(const o of obstacles){
+    const oBottom=o.y+nodeH;
+    const oTop=o.y;
+    if(o.y<400){
+      row1Bottom=Math.max(row1Bottom,oBottom);
+    }else{
+      row2Top=Math.min(row2Top,oTop);
+    }
+  }
+  const gapY=row1Bottom+(row2Top-row1Bottom)/2;
+
+  if(dx<=0){
+    const routeY=gapY+edgeOffset*20;
+    const exitX=fRect.x+nodeW+margin;
+    const entryX=tRect.x-margin;
+    return `M${a.x},${a.y} L${exitX},${a.y} L${exitX},${routeY} L${entryX},${routeY} L${entryX},${b.y} L${b.x},${b.y}`;
+  }
+
+  const midX=a.x+(b.x-a.x)/2;
+
+  if(Math.abs(dy)<100){
+    if(Math.abs(dy)<10){
+      return `M${a.x},${a.y} L${b.x},${b.y}`;
+    }else{
+      return `M${a.x},${a.y} L${midX},${a.y} L${midX},${b.y} L${b.x},${b.y}`;
+    }
+  }
+
+  const exitX=a.x+margin;
+  const entryX=b.x-margin;
+  return `M${a.x},${a.y} L${exitX},${a.y} L${exitX},${gapY} L${entryX},${gapY} L${entryX},${b.y} L${b.x},${b.y}`;
+}
+
+function drawArrows(){
+  let s='';
+  if(selectedMapCuj&&!hasGraphEntities){
+    svg.innerHTML='';
+    return;
+  }
+  const obstacles=[];
+  const prefix=hasGraphEntities?'graph-node-':'node-';
+  document.querySelectorAll('#pan-layer .graph-node, #pan-layer .screen').forEach(el=>{
+    obstacles.push({el,x:parseInt(el.style.left)||0,y:parseInt(el.style.top)||0});
+  });
+
+  const outPorts=new Map();
+  const inPorts=new Map();
+
+  transitions.forEach(t=>{
+    const fromEl=document.getElementById(prefix+t.from);
+    const toEl=document.getElementById(prefix+t.to);
+    if(fromEl&&toEl){
+      const isHighlighted=t.scenarioId===highlightedScenarioId;
+      const outPort=outPorts.get(t.from)||0;
+      const inPort=inPorts.get(t.to)||0;
+      outPorts.set(t.from,outPort+1);
+      inPorts.set(t.to,inPort+1);
+      s+=drawEdgeWithPorts(fromEl,toEl,outPort,inPort,t.action,'var(--accent)',isHighlighted,1,obstacles,elkRoute(null,t.id,fromEl,toEl));
+    }
+  });
+  svg.innerHTML=s;
+}
+
+function drawArrowsWithPath(scenario){
+  if(!scenario||!scenario.path){drawArrows();return;}
+  const pathIds=new Set(scenario.path.split(',').map(s=>s.trim()));
+  const obstacles=[];
+  const prefix=hasGraphEntities?'graph-node-':'node-';
+  document.querySelectorAll('#pan-layer .graph-node, #pan-layer .screen').forEach(el=>{
+    obstacles.push({el,x:parseInt(el.style.left)||0,y:parseInt(el.style.top)||0});
+  });
+
+  const outPorts=new Map();
+  const inPorts=new Map();
+
+  let s='';
+  transitions.forEach(t=>{
+    const fromEl=document.getElementById(prefix+t.from);
+    const toEl=document.getElementById(prefix+t.to);
+    if(fromEl&&toEl){
+      const isInPath=pathIds.has(t.id);
+      const color=isInPath?'var(--accent)':'var(--hint)';
+      const opacity=isInPath?1:0.15;
+      const outPort=outPorts.get(t.from)||0;
+      const inPort=inPorts.get(t.to)||0;
+      outPorts.set(t.from,outPort+1);
+      inPorts.set(t.to,inPort+1);
+      s+=drawEdgeWithPorts(fromEl,toEl,outPort,inPort,isInPath?t.action:null,color,isInPath,opacity,obstacles,elkRoute(null,t.id,fromEl,toEl));
+    }
+  });
+  svg.innerHTML=s;
+}
+
+function redrawArrows(){
+  if(hasSeparateCujMaps&&selectedMapCuj){
+    const cuj=cujs[selectedMapCuj];
+    const scenario=highlightedScenarioId?cuj.scenarios.find(s=>s.id===highlightedScenarioId):null;
+    const pathIds=scenario&&scenario.path?scenario.path.split(',').map(s=>s.trim()):null;
+    drawCujArrows(selectedMapCuj,pathIds);
+    return;
+  }
+  if(hasGraphEntities&&selectedMapCuj){
+    const cuj=cujs[selectedMapCuj];
+    const scenario=cuj&&cuj.scenarios[0];
+    if(scenario&&scenario.path){
+      drawArrowsWithPath(scenario);
+      return;
+    }
+  }
+  drawArrows();
+}
+
+function drawStoryboardArrows(scenarios,highlightedStoryboardIdx){
+  let s='';
+  for(let i=0;i<scenarios.length-1;i++){
+    const fromEl=document.getElementById('storyboard-'+i);
+    const toEl=document.getElementById('storyboard-'+(i+1));
+    if(fromEl&&toEl){
+      const isHighlighted=i+1===highlightedStoryboardIdx;
+      s+=drawEdge(fromEl,'right',toEl,'left',null,'var(--accent)',isHighlighted);
+    }
+  }
+  svg.innerHTML=s;
+}
+
+let sidebarWidth=220;
+function initResize(){
+  const handle=document.getElementById('resize-handle');
+  const sidebar=document.getElementById('sidebar');
+  let isResizing=false;
+  handle.addEventListener('mousedown',e=>{isResizing=true;e.preventDefault();});
+  window.addEventListener('mousemove',e=>{
+    if(!isResizing)return;
+    const newWidth=Math.max(150,Math.min(400,e.clientX));
+    sidebar.style.width=newWidth+'px';
+    sidebarWidth=newWidth;
+  });
+  window.addEventListener('mouseup',()=>{isResizing=false;});
+}
+
+let walkPanelWidth=300;
+function initWalkResize(){
+  const leftHandle=document.getElementById('walk-resize-left');
+  const rightHandle=document.getElementById('walk-resize-right');
+  const panel=document.querySelector('.walk-panel');
+  let resizingLeft=false,resizingRight=false;
+  if(leftHandle)leftHandle.addEventListener('mousedown',e=>{resizingLeft=true;e.preventDefault();});
+  if(rightHandle)rightHandle.addEventListener('mousedown',e=>{resizingRight=true;e.preventDefault();});
+  window.addEventListener('mousemove',e=>{
+    if(resizingRight){
+      const viewWidth=window.innerWidth;
+      const newWidth=Math.max(200,Math.min(450,viewWidth-e.clientX));
+      panel.style.width=newWidth+'px';
+      walkPanelWidth=newWidth;
+    }
+  });
+  window.addEventListener('mouseup',()=>{resizingLeft=false;resizingRight=false;});
+}
+
+document.getElementById('sidebar').addEventListener('wheel',e=>{e.stopPropagation();},{passive:true});
+
+function renderPathStoryboard(cujId,scenarioIdx){
+  const cuj=cujs[cujId];
+  if(!cuj)return;
+  const scenario=cuj.scenarios[scenarioIdx];
+  if(!scenario||!scenario.path)return;
+
+  document.getElementById('default-screens').classList.add('hidden');
+  const container=document.getElementById('storyboard-container');
+  container.classList.add('active');
+  container.innerHTML='';
+
+  const visitedStates=scenarioStates(scenario);
+
+  const uniqueStates=[];
+  for(const stId of visitedStates){
+    if(uniqueStates.length===0||uniqueStates[uniqueStates.length-1]!==stId){
+      uniqueStates.push(stId);
+    }
+  }
+
+  let xPos=80;
+  stateCards=[];
+  scenarioToCard={};
+  uniqueStates.forEach((stId,cardIdx)=>{
+    const st=screenStates.find(s=>s.id===stId);
+    if(!st)return;
+
+    const el=document.createElement('div');
+    el.className='storyboard-card';
+    el.id='storyboard-'+cardIdx;
+    el.style.left=xPos+'px';
+    el.style.top='80px';
+
+    const stScenario={name:stId,screen:st.screen,...st.componentStates};
+    const navHtml=getNavHtml(st.screen);
+    el.innerHTML=`<div class="s-tag">${getScreenName(st.screen)}</div><div class="s-body"></div>${navHtml}<div class="storyboard-label"><span class="scenario-name">${stId}</span><span class="screen-id">${st.screen}</span></div>`;
+    el.querySelector('.s-body').innerHTML=getScreenHtml(st.screen,stScenario);
+    container.appendChild(el);
+    stateCards.push({stateKey:stId,screenId:st.screen,scenario:stScenario,scenarios:[stScenario],cardIdx});
+    xPos+=300;
+  });
+
+  scenarioToCard[scenarioIdx]=0;
+  highlightedStoryboardIdx=null;
+  drawStoryboardArrows(stateCards,highlightedStoryboardIdx);
+}
+
+function highlightGraphPath(scenario){
+  if(!hasGraphEntities||!scenario||!scenario.path)return;
+
+  const pathStates=withAncestors(scenarioStates(scenario));
+
+  document.querySelectorAll('.graph-node, .graph-group').forEach(el=>{
+    const nodeId=el.id.replace('graph-node-','');
+    if(pathStates.has(nodeId)){
+      el.classList.remove('dimmed');
+      el.classList.add('highlighted');
+    }else{
+      el.classList.add('dimmed');
+      el.classList.remove('highlighted');
+    }
+  });
+}
+
+function clearGraphHighlights(){
+  document.querySelectorAll('.graph-node, .graph-group').forEach(el=>{
+    el.classList.remove('dimmed');
+    el.classList.remove('highlighted');
+  });
+}
+
+function highlightGraphPathInCuj(cujId,scenario){
+  if(!hasSeparateCujMaps||!scenario||!scenario.path)return;
+  const mapEl=document.getElementById('cuj-map-'+cujId);
+  if(!mapEl)return;
+
+  const pathStates=withAncestors(scenarioStates(scenario));
+
+  mapEl.querySelectorAll('.graph-node, .graph-group').forEach(el=>{
+    const nodeId=el.id.replace('graph-node-','');
+    if(pathStates.has(nodeId)){
+      el.classList.remove('dimmed');
+      el.classList.add('highlighted');
+    }else{
+      el.classList.add('dimmed');
+      el.classList.remove('highlighted');
+    }
+  });
+}
+
+function clearGraphHighlightsInCuj(cujId){
+  const mapEl=document.getElementById('cuj-map-'+cujId);
+  if(!mapEl)return;
+  mapEl.querySelectorAll('.graph-node, .graph-group').forEach(el=>{
+    el.classList.remove('dimmed');
+    el.classList.remove('highlighted');
+  });
+}
+
+applyTransform();
+initSidebar();
+initResize();
+initWalkResize();
+
+if(hasSeparateCujMaps){
+  const firstCujId=Object.keys(cujs)[0];
+  if(firstCujId){
+    selectCuj(firstCujId);
+  }
+}else{
+  requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById('zoom-fit').click()));
+}
+window.addEventListener('resize',()=>document.getElementById('zoom-fit').click());
+</script>
+</body>
+</html>
